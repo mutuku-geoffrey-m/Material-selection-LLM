@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 from src.ashby_engine import AshbyIndex, INDEX_DESCRIPTIONS
 from src.compatibility import FAMILY_LABELS
 from src.nlp_parser import NLPTranslationLayer
+from src.ollama_settings import base_options
 
 DEFAULT_MODEL = "llama3.2:3b"
 
@@ -72,18 +73,30 @@ def _base_url() -> str:
 
 
 def model_status(base_url: Optional[str] = None, model: Optional[str] = None) -> Dict[str, Any]:
-    """Report whether the Ollama daemon is reachable and whether the configured model is installed."""
+    """Report whether Ollama is reachable, whether the model is installed and loaded in memory, and its memory footprint."""
     base_url = (base_url or _base_url()).rstrip("/")
     model = model or os.getenv("LOCAL_MODEL", DEFAULT_MODEL)
-    status = {"daemon": False, "installed": False, "model": model, "installed_models": []}
+    status = {"daemon": False, "installed": False, "loaded": False, "model": model, "installed_models": [],
+              "model_size_gb": None, "loaded_size_gb": None, "estimated_ram_gb": None}
+    wanted = model if ":" in model else model + ":latest"
     try:
         with urllib.request.urlopen(urllib.request.Request(base_url + "/api/tags"), timeout=3) as resp:
             tags = json.loads(resp.read().decode("utf-8")).get("models", [])
         status["daemon"] = True
-        names = [m.get("name", "") for m in tags]
-        status["installed_models"] = names
-        wanted = model if ":" in model else model + ":latest"
-        status["installed"] = wanted in names
+        status["installed_models"] = [m.get("name", "") for m in tags]
+        status["installed"] = wanted in status["installed_models"]
+        for entry in tags:
+            if entry.get("name") == wanted and entry.get("size"):
+                status["model_size_gb"] = round(entry["size"] / 1e9, 2)
+                status["estimated_ram_gb"] = round(entry["size"] / 1e9 * 1.15 + 0.35, 1)  # weights plus context cache and runtime
+    except Exception:
+        return status
+    try:
+        with urllib.request.urlopen(urllib.request.Request(base_url + "/api/ps"), timeout=3) as resp:
+            for entry in json.loads(resp.read().decode("utf-8")).get("models", []):
+                if entry.get("name") == wanted:
+                    status["loaded"] = True
+                    status["loaded_size_gb"] = round(entry.get("size", 0) / 1e9, 2)
     except Exception:
         pass
     return status
@@ -139,7 +152,7 @@ def extract_hints(prompt: str, base_url: Optional[str] = None, model: Optional[s
         "stream": False,
         "format": SCHEMA,
         "keep_alive": "30m",
-        "options": {"temperature": 0, "num_predict": 220, "num_ctx": 2048, "num_thread": 4},
+        "options": base_options(temperature=0, num_predict=220),
     }
     started = time.time()
     last_error = "no response"

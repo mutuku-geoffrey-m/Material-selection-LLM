@@ -8,6 +8,7 @@ import os
 import re
 from src.text_matching import as_keyword_text
 from src.materials_db import MATERIALS_DATABASE
+from src.ollama_settings import base_options
 from src.compatibility import (FAMILY_LABELS, is_metal, welded_structure, cryogenic_ductile, commentary_contradicts_directive, load_modes, fails_safety_critical_screen, process_note, safety_critical_duty, service_limit_c, belongs_to_family, family_member_keys,
                                is_high_strength_aluminium_series, marine_service)
 import json
@@ -15,7 +16,7 @@ import time
 import urllib.request
 import urllib.error
 from typing import Dict, Any, Optional, List, Tuple
-from src.ashby_engine import rank_materials, calculate_ashby_index, AshbyIndex
+from src.ashby_engine import rank_materials, calculate_ashby_index, AshbyIndex, INDEX_DESCRIPTIONS
 from src.hydrodynamics import HydrodynamicsEngine
 from src.materials_db import get_material, list_all_materials
 from src.economics_engine import EconomicsEngine
@@ -50,6 +51,7 @@ class LLMOrchestrator:
         self.local_timeout_s = float(os.getenv("EMS_LLM_TIMEOUT_S", "120"))
         self.cloud_timeout_s = float(os.getenv("EMS_CLOUD_TIMEOUT_S", "20"))
         self.last_llm_error: Optional[str] = None
+        self.enable_commentary = True  # the interface can switch the (slow) commentary off
 
     def set_mode(self, mode: str):
         """Set active generation mode."""
@@ -296,6 +298,7 @@ Do NOT use conversational fluff or filler. Begin directly with the analysis.
         ]) or boundary.get("rapid_prototyping_priority", False)
         allow_composites = not is_consumer_infeasible and (
             comp_class in ["aerospace_airframe_or_drone", "structural_frame_or_chassis", "automotive_aerodynamic_wing_or_spoiler", "wind_turbine_blade"] or
+            str(engineering_spec.get("synthesized_engineering_spec", {}).get("primary_governing_ashby_index")).startswith("cryogenic_strut") or
             any(w in as_keyword_text(user_prompt) for w in [
                 "cfrp", "carbon fiber", "prepreg", "composite", "aerospace", "airplane", "aircraft",
                 "drone", "wing", "fuselage", "satellite", "race", "racing", "bike", "bicycle", "chassis",
@@ -381,14 +384,14 @@ Do NOT use conversational fluff or filler. Begin directly with the analysis.
             if weldable and len(weldable) < len(ranked_materials):
                 ranked_materials = weldable
                 advisories.append("Welded structure: 2xxx and 7xxx aluminium grades were excluded because they are not generally fusion-weldable.")
-            if str(ashby_key) != "cryogenic_strut":
+            if not str(ashby_key).startswith("cryogenic_strut"):
                 metallic = [m for m in ranked_materials if is_metal(MATERIALS_DATABASE.get(m.get("key"), m))]
                 if metallic and len(metallic) < len(ranked_materials):
                     ranked_materials = metallic
                     advisories.append("Welded vacuum or pressure shell: non-metallic grades were excluded.")
 
         # A load-bearing cryogenic support must have usable absolute strength, not only a favourable strength-to-conductivity ratio.
-        if str(ashby_key) == "cryogenic_strut":
+        if str(ashby_key).startswith("cryogenic_strut"):
             strong = [m for m in ranked_materials if float(MATERIALS_DATABASE.get(m.get("key"), {}).get("yield_strength") or 0.0) >= 200.0]
             if strong and len(strong) < len(ranked_materials):
                 ranked_materials = strong
@@ -556,8 +559,24 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
 
         modes = load_modes(user_prompt)
         if len(modes) > 1:
-            advisories.append(f"Several load cases are stated ({', '.join(modes)}). The ranking uses the single governing index "
-                              f"'{ashby_key}'; the remaining load cases should be checked in detailed design.")
+            mode_indices = {"compression": "column_buckling", "torsion": "shaft_torsion", "tension": "tie_strength",
+                            "bending": "beam_stiffness" if any(w in user_prompt.lower() for w in ("stiff", "deflect")) else "beam_strength"}
+            wanted = [(m, mode_indices[m]) for m in modes]
+            records = [MATERIALS_DATABASE.get(m.get("key"), {}) for m in ranked_materials]
+            scored = []
+            for entry, record in zip(ranked_materials, records):
+                scored.append([calculate_ashby_index(record, idx) if record else 0.0 for _, idx in wanted])
+            maxima = [max((row[i] for row in scored), default=0.0) or 1.0 for i in range(len(wanted))]
+            if ranked_materials:
+                for entry, row in zip(ranked_materials, scored):
+                    combined = min(value / peak for value, peak in zip(row, maxima))  # weakest link across the stated load cases
+                    entry["index_value"] = round(100.0 * combined, 2)
+                    entry["final_metric"] = entry["index_value"]
+                ranked_materials.sort(key=lambda e: e["index_value"], reverse=True)
+                advisories.append("Several load cases are stated (" + ", ".join(f"{m}: {INDEX_DESCRIPTIONS[i]['formula']}" for m, i in wanted)
+                                  + "). Candidates are ranked by the weakest link: each index is divided by the best candidate's value and the "
+                                  "lowest ratio is taken, so the Ashby score shown is a combined score out of 100. "
+                                  "Detailed design must still check each load case.")
 
         # Requirement check: compare the stated cost, delivery and quantity limits with the evaluated candidates.
         requirements = boundary.get("requirements") or {}
@@ -599,6 +618,21 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
                                       "or SiAlON grades, which are not in the catalogue, generally tolerate larger temperature gradients "
                                       "than alumina.")
 
+        unmet = []
+        if any(a.startswith("Cost limit not met") for a in advisories):
+            unmet.append("the cost limit")
+        if any(a.startswith("Delivery limit not met") for a in advisories):
+            unmet.append("the delivery limit")
+        if any("is not recommended for this brief" in a for a in advisories):
+            unmet.append("the requested material family")
+        if any(a.startswith("No catalogue material has a continuous service limit") for a in advisories):
+            unmet.append("the service temperature")
+        if len(unmet) >= 2:
+            advisories.insert(0, "Requirements conflict: the brief cannot be fully met from the catalogue (" + ", ".join(unmet) +
+                                 "). Relax one of these requirements or add suitable grades to the catalogue.")
+        elif unmet:
+            advisories.insert(0, f"Requirement not met: {unmet[0]}.")
+
         expert_report = self._autonomous_expert_synthesis(
             user_prompt=user_prompt,
             spec=engineering_spec,
@@ -621,7 +655,11 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
                 generation_text = expert_report
                 active_engine = "Autonomous Expert Reasoning Engine (Deterministic Verification)"
         else:
-            local_output = self._call_local_llm(focused_llm_prompt)
+            if self.enable_commentary:
+                local_output = self._call_local_llm(focused_llm_prompt)
+            else:
+                local_output = None
+                self.last_llm_error = "commentary is switched off in the settings"
             if local_output and commentary_contradicts_directive(local_output, top_record):
                 local_output = None
                 self.last_llm_error = "commentary recommended conventional machining of a sintered ceramic and was withheld"
@@ -738,13 +776,7 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
                 "prompt": prompt,
                 "stream": True,
                 "keep_alive": "30m",
-                "options": {
-                    "temperature": 0.1,
-                    "top_p": 0.9,
-                    "num_predict": 250,
-                    "num_ctx": 2048,
-                    "num_thread": 4
-                }
+                "options": base_options(temperature=0.1, top_p=0.9, num_predict=250)
             }).encode("utf-8")
 
             req = urllib.request.Request(

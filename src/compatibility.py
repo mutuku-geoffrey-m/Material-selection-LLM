@@ -1,5 +1,6 @@
 """Material-family membership, chemical-compatibility screening and advisory notes."""
 import re
+from functools import lru_cache
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from src.materials_db import MATERIALS_DATABASE
@@ -273,7 +274,7 @@ def melt_assumptions(melt: str, stated_temperature_c: Optional[float]) -> Tuple[
 
 _SCC_TEMPER = re.compile(r"(?:alloy|alclad)\s+(?:20)?[27]\d{3}-t6(?:51|511|2)?\b")
 _SAFETY_CRITICAL_WORDS = ("suspension", "wishbone", "control arm", "steering", "brake", "chassis", "roll cage", "crane", "hoist",
-                          "lifting", "rigging", "landing gear", "pushrod", "push rod", "racing", "aircraft", "aerospace", "cryogenic", "dewar", "pressure vessel")
+                          "lifting", "rigging", "landing gear", "pushrod", "push rod", "racing", "aircraft", "aerospace", "cryogenic", "dewar", "pressure vessel", "crash", "crush", "rollover", "airbag", "drive shaft", "driveshaft", "propeller shaft", "axle", "spindle")
 _METAL_FAMILY_WORDS = ("metal", "alloy", "steel", "titanium", "iron", "copper", "brass", "nickel")
 
 
@@ -373,3 +374,63 @@ def is_metal(record: Dict) -> bool:
     family = str(record.get("family", "")).lower()
     name = str(record.get("name", "")).lower()
     return any(w in family or w in name for w in _METAL_FAMILY_WORDS) and "composite" not in family and "polymer" not in family
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Material classes. Domain rules written for a named reference grade (for example Ti-6Al-4V) apply to its whole class,
+# so that curated and catalogue records are treated alike.
+# ---------------------------------------------------------------------------------------------------------------------
+KEY_CLASS = {
+    "Titanium_Ti6Al4V": "titanium", "Stainless_Steel_316L": "austenitic_stainless", "Aluminium_6061_T6": "aluminium",
+    "Alloy_Steel_4140": "steel", "4140_Steel": "steel", "Inconel_718": "nickel_alloy", "Copper_C11000": "copper",
+    "PLA": "pla", "PETG": "petg", "ABS": "abs", "ASA": "asa", "Polycarbonate": "pc", "PC": "pc", "Polycarbonate_Optical": "pc",
+    "TPU_95A": "tpu", "POM_Delrin": "pom", "PEEK": "peek", "Nylon_PA12": "nylon", "CFRP_Prepreg": "cfrp",
+    "Alumina_Ceramic": "alumina", "Alumina_Al2O3": "alumina",
+}
+_STRUCTURAL_STEEL_NAME = re.compile(r"\b(?:sae|aisi|astm)\b|chromium-molybdenum")
+_TOOL_STEEL = re.compile(r"tool|high-speed|cold-work|hot-work|shock-resisting|\b[admhost]\d{1,2}\b")
+_NAME_CLASSES = (
+    ("pla", re.compile(r"polylactic|\bpla\b")), ("petg", re.compile(r"\bpetg\b|glycol[- ]modified")),
+    ("asa", re.compile(r"acrylonitrile styrene acrylate|\basa\b")), ("abs", re.compile(r"acrylonitrile butadiene|\babs\b")),
+    ("pc", re.compile(r"polycarbonate|\bpc\b")), ("tpu", re.compile(r"thermoplastic polyurethane|\btpu\b")),
+    ("pom", re.compile(r"polyoxymethylene|acetal|delrin|\bpom\b")), ("peek", re.compile(r"peek|polyether ?ether ?ketone")),
+    ("nylon", re.compile(r"polyamide 12|\bpa ?12\b|nylon 12")), ("alumina", re.compile(r"alumina|al2o3")),
+)
+
+
+def record_classes(record: Dict) -> frozenset:
+    """Classes of a catalogue record: family-based (metals, ceramics, composites) and name-based (common polymers)."""
+    return _classes_by_identity(str(record.get("name", "")), str(record.get("family", "")))
+
+
+@lru_cache(maxsize=None)
+def _classes_by_identity(record_name: str, record_family: str) -> frozenset:
+    record = {"name": record_name, "family": record_family}
+    classes = set()
+    name = str(record.get("name", "")).lower()
+    family = str(record.get("family", "")).lower()
+    for token in ("titanium", "aluminium", "copper", "nickel_alloy"):
+        if _in_family(record, token):
+            classes.add(token)
+    # Structural steel: a recognised US designation that is not a tool steel (family labels in the catalogue are coarse).
+    if _in_family(record, "steel") and _STRUCTURAL_STEEL_NAME.search(name) and not _TOOL_STEEL.search(name):
+        classes.add("steel")
+    if _in_family(record, "stainless_steel") and not _NON_AUSTENITIC_STAINLESS.search(name) and (
+            _AUSTENITIC.search(name) or "316" in name or "304" in name):
+        classes.add("austenitic_stainless")
+    if "continuous" in family and "composite" in family:
+        classes.add("cfrp")
+    for token, pattern in _NAME_CLASSES:
+        if pattern.search(name):
+            classes.add(token)
+    if "ceramic" in family and "alumina" in name:
+        classes.add("alumina")
+    return frozenset(classes)
+
+
+def in_class(mat_key: str, record: Dict, reference_keys) -> bool:
+    """True when the record is one of the named reference grades or belongs to the same material class as one of them."""
+    if mat_key in reference_keys:
+        return True
+    wanted = {KEY_CLASS[k] for k in reference_keys if k in KEY_CLASS}
+    return bool(wanted & record_classes(record)) if wanted else False

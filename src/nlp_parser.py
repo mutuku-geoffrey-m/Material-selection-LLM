@@ -611,6 +611,11 @@ class NLPTranslationLayer:
 
         # 8. Compile Synthesized Engineering Specification
         from src.ashby_engine import INDEX_DESCRIPTIONS
+        fatigue_variants = {AshbyIndex.TIE_STRENGTH: AshbyIndex.FATIGUE_EFFICIENCY, AshbyIndex.BEAM_STRENGTH: AshbyIndex.BEAM_FATIGUE,
+                            AshbyIndex.CRYOGENIC_STRUT: AshbyIndex.CRYOGENIC_STRUT_FATIGUE}
+        if ashby_key in fatigue_variants and any(w in prompt_lower for w in ["fatigue", "cyclic", "endurance limit", "e466", "stress cycles"]):
+            ashby_key = fatigue_variants[ashby_key]
+            ashby_reasoning += " Cyclic loading is stated, so the fatigue endurance limit replaces the yield strength."
         derived_formula = INDEX_DESCRIPTIONS.get(ashby_key, {}).get("formula", "E^(1/2) / ρ")
 
         has_cushion_word = bool(re.search(r'\b(?:phone case|bumper case|protective case|rubber|squishy|soft|shoe sole|bumper|cushion|pad|pads|peristaltic|mounting foot|recoil|foam liner)\b', prompt_lower)) and not any(w in prompt_lower for w in ["paddle", "payload", "electronics", "instrument", "housing", "avionics", "springboard", "diving board", "pole vault", "vaulting pole"])

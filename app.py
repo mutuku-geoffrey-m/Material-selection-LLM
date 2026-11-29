@@ -467,7 +467,8 @@ st.sidebar.markdown("""
 def check_cached_ollama_health(endpoint: str, model_name: str) -> dict:
     status = model_status(endpoint, model_name)
     return {"online": status["daemon"], "endpoint": endpoint, "models": status["installed_models"],
-            "target_model_ready": status["installed"]}
+            "target_model_ready": status["installed"], "loaded": status["loaded"],
+            "loaded_size_gb": status["loaded_size_gb"], "estimated_ram_gb": status["estimated_ram_gb"]}
 
 
 # Engine Selection
@@ -500,13 +501,24 @@ if not ollama_health["online"]:
 elif not ollama_health["target_model_ready"]:
     state_color, state_line, state_hint = "var(--warning)", "Ollama service: running, model not installed", f"Install it with <code>ollama pull {orchestrator.local_model}</code>."
 else:
-    state_color, state_line, state_hint = "var(--success)", "Ollama service: ready", f"Model {orchestrator.local_model} is installed."
+    if ollama_health["loaded"]:
+        state_hint = f"Model {orchestrator.local_model} is loaded in memory ({ollama_health['loaded_size_gb']} GB)."
+    else:
+        estimate = f" (about {ollama_health['estimated_ram_gb']} GB of RAM when loaded)" if ollama_health["estimated_ram_gb"] else ""
+        state_hint = f"Model {orchestrator.local_model} is installed{estimate}; it loads on the first request."
+    state_color, state_line = "var(--success)", "Ollama service: ready"
 st.sidebar.markdown(f"""
 <div style="background-color: var(--surface-2); border: 1px solid var(--hairline); border-left: 3px solid {state_color}; border-radius: 3px; padding: 8px 10px; margin-bottom: 16px;">
     <div style="font-size: 12px; color: var(--ink); font-weight: 600;">{state_line}</div>
     <div style="font-size: 11px; color: var(--ink-subtle); margin-top: 3px;">{state_hint}</div>
 </div>
 """, unsafe_allow_html=True)
+
+use_interpretation = st.sidebar.checkbox("Use the language model to read the brief", value=True, key="use_interpretation",
+                                         help="When off, the rule-based parser reads the brief (instant). Recommended on slow computers.")
+use_commentary = st.sidebar.checkbox("Write language model commentary", value=True, key="use_commentary",
+                                     help="Adds a short generated commentary after the ranking. It is the slowest step; switch it off to save time.")
+orchestrator.enable_commentary = use_commentary
 
 # Cloud Arbitration Key
 with st.sidebar.expander("Cloud Internet Arbitration (Gemini)", expanded=False):
@@ -726,7 +738,7 @@ with col_left:
     if execute_clicked and user_prompt.strip():
         with st.spinner("Interpreting the brief, screening the catalogue with Ashby indices and evaluating sourcing economics…"):
             # 1. Parse Scientific Prompt
-            use_language_model = (mode_map[mode_choice] == LLMOrchestrator.MODE_LOCAL) and ollama_health["target_model_ready"]
+            use_language_model = (mode_map[mode_choice] == LLMOrchestrator.MODE_LOCAL) and ollama_health["target_model_ready"] and use_interpretation
             nlp_spec = understand(user_prompt, use_llm=use_language_model, base_url=ollama_endpoint, model=orchestrator.local_model)
 
             # Apply manual overrides if checked

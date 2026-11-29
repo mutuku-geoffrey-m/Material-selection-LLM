@@ -187,16 +187,60 @@ def ensure_model(exe):
         run([exe, "pull", MODEL])
 
 
+def ollama_options(**extra):
+    """Same context length and thread count as the application, so Ollama does not reload the model between requests."""
+    sys.path.insert(0, str(ROOT))
+    try:
+        from src.ollama_settings import base_options
+        return base_options(**extra)
+    except Exception:
+        return {"num_ctx": 2048, "num_thread": max(2, (os.cpu_count() or 4) // 2), **extra}
+
+
+def total_ram_gb():
+    try:
+        import ctypes
+
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong),
+                        ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong),
+                        ("ullAvailVirtual", ctypes.c_ulonglong), ("sullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        status = MemoryStatus()
+        status.dwLength = ctypes.sizeof(MemoryStatus)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+        return status.ullTotalPhys / 1e9, status.ullAvailPhys / 1e9
+    except Exception:
+        return None, None
+
+
+def report_loaded_model():
+    """Ask Ollama which model is resident in memory and compare its size with the available RAM."""
+    try:
+        with urllib.request.urlopen(OLLAMA_URL + "/api/ps", timeout=5) as r:
+            loaded = json.loads(r.read().decode()).get("models", [])
+        names = ", ".join(f"{m.get('name')} ({m.get('size', 0) / 1e9:.1f} GB)" for m in loaded) or "none"
+        say(f"Resident in memory (Ollama): {names}")
+        total, available = total_ram_gb()
+        if total:
+            say(f"System memory: {total:.1f} GB total, {available:.1f} GB available.")
+            if available < 1.0:
+                say("WARNING: little free memory. Close other programs, or use a smaller model (LOCAL_MODEL in .env).")
+    except Exception as exc:
+        say(f"Could not read the loaded-model list: {type(exc).__name__}")
+
+
 def warm_model():
     """Load the model into memory so the first query does not pay the cold-start cost."""
     def _go():
         try:
             body = json.dumps({"model": MODEL, "prompt": "ok", "stream": False, "keep_alive": "30m",
-                               "options": {"num_predict": 1, "num_ctx": 2048, "num_thread": 4}}).encode()
+                               "options": ollama_options(num_predict=1)}).encode()
             req = urllib.request.Request(OLLAMA_URL + "/api/generate", data=body,
                                          headers={"Content-Type": "application/json"})
             urllib.request.urlopen(req, timeout=300).read()
             say(f"Model {MODEL} is loaded in memory and ready.")
+            report_loaded_model()
         except Exception as exc:
             say(f"WARNING: model warm-up failed ({type(exc).__name__}); the first LLM request may be slow.")
     say(f"Loading {MODEL} into memory in the background ...")

@@ -9,7 +9,7 @@ from typing import Dict, Any, List, Optional, Tuple
 import math
 from src.materials_db import MATERIALS_DATABASE, list_all_materials
 from src.text_matching import as_keyword_text
-from src.compatibility import service_limit_c
+from src.compatibility import in_class, service_limit_c
 
 
 class AshbyIndex:
@@ -33,6 +33,8 @@ class AshbyIndex:
     THERMAL_INSULATION = "thermal_insulation"     # M = 1 / lambda (Thermal barriers)
     COLUMN_BUCKLING = "column_buckling"           # M = E^(1/2) / rho (Slender compression members, Euler buckling)
     CRYOGENIC_STRUT = "cryogenic_strut"           # M = sigma_y / lambda (Minimum heat leak for a load-bearing support)
+    BEAM_FATIGUE = "beam_fatigue"                 # M = sigma_e^(2/3) / rho (Beam in bending, fatigue-limited)
+    CRYOGENIC_STRUT_FATIGUE = "cryogenic_strut_fatigue"  # M = sigma_e / lambda (Cryogenic support, fatigue-limited)
     SHAFT_TORSION = "shaft_torsion"               # M7 = G^(1/2) / rho (Torsional shaft stiffness)
     COST_NORMALIZED_TIE = "cost_normalized_tie"   # M9 = sigma_y / (rho * C_m) (Cost-normalized tensile tie)
     FATIGUE_EFFICIENCY = "fatigue_efficiency"   # M = sigma_fatigue / rho (Cyclic loading)
@@ -122,6 +124,18 @@ INDEX_DESCRIPTIONS = {
         "name": "Cryogenic Support Strut (Minimum Heat Leak)",
         "formula": "σ_y / λ",
         "primary_application": "Suspension struts, neck tubes and support columns that carry load into a cold vessel while limiting conductive heat leak",
+        "maximize": True
+    },
+    AshbyIndex.BEAM_FATIGUE: {
+        "name": "Beam in Bending (Fatigue-Limited)",
+        "formula": "σ_e^(2/3) / ρ",
+        "primary_application": "Beams and arms under cyclic bending, designed against the fatigue endurance limit",
+        "maximize": True
+    },
+    AshbyIndex.CRYOGENIC_STRUT_FATIGUE: {
+        "name": "Cryogenic Support Strut (Fatigue-Limited)",
+        "formula": "σ_e / λ",
+        "primary_application": "Cyclically loaded suspension struts that must limit conductive heat leak",
         "maximize": True
     },
     AshbyIndex.SHAFT_TORSION: {
@@ -228,6 +242,13 @@ def calculate_ashby_index(material: Dict[str, Any], index_key: str, use_printed_
         # Euler buckling of a slender column of fixed length and load: minimum mass for maximum E^(1/2) / rho
         return math.sqrt(E_gpa) / (rho / 1000.0)
 
+    elif index_key == AshbyIndex.BEAM_FATIGUE:
+        return (sigma_fatigue_mpa ** (2.0 / 3.0)) / (rho / 1000.0)
+
+    elif index_key == AshbyIndex.CRYOGENIC_STRUT_FATIGUE:
+        lam = material.get("thermal_conductivity")
+        return sigma_fatigue_mpa / float(lam) if lam and float(lam) > 0 else 0.0
+
     elif index_key == AshbyIndex.CRYOGENIC_STRUT:
         # For a tie carrying force F between temperatures T1 and T2, the heat leak is lambda * (F / sigma_y) * dT / L,
         # so heat leak is minimised by maximising sigma_y / lambda.
@@ -326,7 +347,7 @@ def rank_materials(
                 break
         if not mat_key:
             mat_key = mat.get("name", "UNKNOWN")
-        if mat_key == "Alumina_Al2O3":
+        if in_class(mat_key, mat, ["Alumina_Al2O3"]):
             mat_key = "Alumina_Ceramic"
 
         # Check FDM filter
@@ -374,7 +395,7 @@ def rank_materials(
         # Check Optical Transparency requirement
         if optical_transparency_required:
             # Only optical-grade clear amorphous thermoplastics (Polycarbonate PC) provide optical clarity (89% light transmittance)
-            if mat_key not in ["PC", "Polycarbonate", "Polycarbonate_Optical"] and "Polycarbonate" not in mat.get("name", ""):
+            if not in_class(mat_key, mat, ["PC", "Polycarbonate", "Polycarbonate_Optical"]) and "Polycarbonate" not in mat.get("name", ""):
                 continue
 
         # Check Continuous Fiber Composite (Prepreg Autoclave) feasibility filter
@@ -388,7 +409,7 @@ def rank_materials(
 
         # NASA Liquid Oxygen (LOX) Safety Rule (NASA-STD-6001)
         # Titanium reacts exothermically in liquid oxygen and undergoes catastrophic frictional auto-ignition
-        if is_lox and mat_key == "Titanium_Ti6Al4V":
+        if is_lox and in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
             continue
 
         # High-Pressure Gas Vessel certification (200 bar breathing air, scuba cylinders)
@@ -491,22 +512,22 @@ def rank_materials(
                 t_melt_k = t_melt + 273.15
                 homologous_t = t_service_k / t_melt_k
 
-                if mat_key == "Aluminium_6061_T6" and (max_service_temp_c > 204.0 or homologous_t >= 0.50):
+                if in_class(mat_key, mat, ["Aluminium_6061_T6"]) and (max_service_temp_c > 204.0 or homologous_t >= 0.50):
                     thermal_penalty = 1e-12
                     thermally_inviable = True
-                elif mat_key == "Alloy_Steel_4140" and (max_service_temp_c > 450.0 or homologous_t >= 0.50):
+                elif in_class(mat_key, mat, ["Alloy_Steel_4140"]) and (max_service_temp_c > 450.0 or homologous_t >= 0.50):
                     thermal_penalty = 1e-12
                     thermally_inviable = True
-                elif mat_key == "Titanium_Ti6Al4V" and max_service_temp_c > 450.0:
+                elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]) and max_service_temp_c > 450.0:
                     thermal_penalty = 1e-12
                     thermally_inviable = True
-                elif mat_key == "Stainless_Steel_316L" and max_service_temp_c > 650.0:
+                elif in_class(mat_key, mat, ["Stainless_Steel_316L"]) and max_service_temp_c > 650.0:
                     thermal_penalty = 1e-12
                     thermally_inviable = True
-                elif mat_key == "Inconel_718" and max_service_temp_c > 700.0:
+                elif in_class(mat_key, mat, ["Inconel_718"]) and max_service_temp_c > 700.0:
                     thermal_penalty = 1e-12
                     thermally_inviable = True
-                elif mat_key == "Copper_C11000" and max_service_temp_c > 400.0 and not any(w in prompt_lower for w in ["cooling jacket", "regenerative", "heat spreader", "teg"]):
+                elif in_class(mat_key, mat, ["Copper_C11000"]) and max_service_temp_c > 400.0 and not any(w in prompt_lower for w in ["cooling jacket", "regenerative", "heat spreader", "teg"]):
                     thermal_penalty = 1e-12
                     thermally_inviable = True
 
@@ -554,29 +575,29 @@ def rank_materials(
         is_snap_fit = any(w in prompt_lower for w in ["snap-fit", "snap fit", "lid hinge", "snap hinge"])
         if is_snap_fit:
             # Snap-fit living hinges require high yield strain without floppy unlatching (POM Delrin, PETG, PC)
-            if mat_key in ["Polycarbonate", "PC", "PETG", "POM_Delrin"]:
+            if in_class(mat_key, mat, ["Polycarbonate", "PC", "PETG", "POM_Delrin"]):
                 cushion_boost = 15.0
-            elif mat_key in ["TPU_95A"]:
+            elif in_class(mat_key, mat, ["TPU_95A"]):
                 cushion_boost = 0.005  # Too compliant / floppy for snap-fit retention
         elif is_heavy_spring:
             if is_cryogenic:
                 # Cryogenic valve seal springs (-196°C liquid nitrogen): austenitic 316L and Inconel 718 resist stress relaxation
-                if mat_key in ["Stainless_Steel_316L", "Inconel_718"]:
+                if in_class(mat_key, mat, ["Stainless_Steel_316L", "Inconel_718"]):
                     cushion_boost = 10.0
-                elif mat_key in ["Titanium_Ti6Al4V"]:
+                elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                     cushion_boost = 2.0
-                elif mat_key in ["TPU_95A", "PLA", "Alloy_Steel_4140"]:
+                elif in_class(mat_key, mat, ["TPU_95A", "PLA", "Alloy_Steel_4140"]):
                     cushion_boost = 0.0001
             else:
                 # High-strength spring steel and titanium dominate high-force spring design
-                if mat_key in ["Alloy_Steel_4140", "Titanium_Ti6Al4V", "Inconel_718", "Stainless_Steel_316L"]:
+                if in_class(mat_key, mat, ["Alloy_Steel_4140", "Titanium_Ti6Al4V", "Inconel_718", "Stainless_Steel_316L"]):
                     cushion_boost = 5.0
-                elif mat_key in ["TPU_95A", "PLA"]:
+                elif in_class(mat_key, mat, ["TPU_95A", "PLA"]):
                     cushion_boost = 0.001
         elif flexible_cushion_required:
-            if mat.get("family") == "Elastomeric Polymer" or mat_key == "TPU_95A":
+            if mat.get("family") == "Elastomeric Polymer" or in_class(mat_key, mat, ["TPU_95A"]):
                 cushion_boost = 25.0  # TPU 95A elastomer is optimal for flexible shock absorption and bumpers
-            elif mat_key in ["PLA", "ABS"]:
+            elif in_class(mat_key, mat, ["PLA", "ABS"]):
                 cushion_boost = 0.05
             elif mat.get("cost_per_kg_usd", 0) > 150:
                 cushion_boost = 0.05  # Disqualify $380/kg PEEK from phone cases
@@ -589,19 +610,19 @@ def rank_materials(
             # are standard sanitary food processing and contact materials.
             # Polycarbonate is prone to environmental stress cracking under caustic steam washdown and is restricted in infant food contact (BPA).
             is_harsh_food = any(w in prompt_lower for w in ["dairy", "cheese", "poultry", "meat", "baby food", "puree", "slurry", "washdown", "steam", "shackle", "drop plate", "mixer", "dispersion rotor"])
-            if mat_key in ["Stainless_Steel_316L", "POM_Delrin", "PETG"]:
+            if in_class(mat_key, mat, ["Stainless_Steel_316L", "POM_Delrin", "PETG"]):
                 food_factor = 15.0
-            elif mat_key in ["PC", "Polycarbonate"]:
+            elif in_class(mat_key, mat, ["PC", "Polycarbonate"]):
                 if is_harsh_food:
                     food_factor = 0.05  # Severe ESC in steam washdown, banned in baby food (BPA)
                 else:
                     food_factor = 5.0
-            elif mat_key in ["PEEK"]:
+            elif in_class(mat_key, mat, ["PEEK"]):
                 if any(w in prompt_lower for w in ["water bottle", "bottle"]):
                     food_factor = 0.05  # $380/kg PEEK is absurd for consumer drinking bottles
                 else:
                     food_factor = 3.0
-            elif mat_key in ["Aluminium_6061_T6", "Copper_C11000"]:
+            elif in_class(mat_key, mat, ["Aluminium_6061_T6", "Copper_C11000"]):
                 if is_harsh_food:
                     food_factor = 0.05  # Corrodes in washdown chemicals, leaches ions into animal/infant food
                 else:
@@ -612,9 +633,9 @@ def rank_materials(
         # Rapid prototyping / low-cost toy priority
         rapid_factor = 1.0
         if rapid_prototyping_priority:
-            if mat_key == "PLA":
+            if in_class(mat_key, mat, ["PLA"]):
                 rapid_factor = 8.0  # Safe, biodegradable, zero-warping desktop benchmark
-            elif mat_key == "PETG":
+            elif in_class(mat_key, mat, ["PETG"]):
                 rapid_factor = 4.0
             elif mat.get("cost_per_kg_usd", 20.0) > 60.0:
                 rapid_factor = 0.05
@@ -630,7 +651,7 @@ def rank_materials(
                 cutting_factor = 35.0
             elif "A532" in mat.get("name", "") or "High-Chromium" in mat.get("name", ""):
                 crushing_factor = 30.0
-            elif mat_key in ["AISI_S7_Shock_Resisting_Tool_Steel", "AISI_4340_Quenched_Tempered", "AISI_D2_Cold_Work_Tool_Steel"]:
+            elif in_class(mat_key, mat, ["AISI_S7_Shock_Resisting_Tool_Steel", "AISI_4340_Quenched_Tempered", "AISI_D2_Cold_Work_Tool_Steel"]):
                 cutting_factor = 25.0
             elif any(w in mat.get("family", "") for w in ["Alloy Steel", "Tool Steel"]):
                 cutting_factor = 15.0
@@ -639,12 +660,12 @@ def rank_materials(
         elif cutting_edge_hardness_required:
             if any(w in mat.get("family", "") for w in ["Thermoplastic", "Polymer", "Elastomer"]):
                 cutting_factor = 0.0001  # Polymers cannot function as rock saws or cutting blades
-            elif mat_key in ["Alloy_Steel_4140", "4140_Steel"]:
+            elif in_class(mat_key, mat, ["Alloy_Steel_4140", "4140_Steel"]):
                 if any(w in prompt_lower for w in ["wood", "planer", "granulator", "shredder", "machete", "chisel", "rock saw", "granite", "trenching"]):
                     cutting_factor = 25.0  # Quenched & tempered alloy tool steel (HRC 55+) with high impact toughness
                 else:
                     cutting_factor = 15.0
-            elif mat_key in ["Alumina_Ceramic", "Alumina_Al2O3"]:
+            elif in_class(mat_key, mat, ["Alumina_Ceramic", "Alumina_Al2O3"]):
                 if any(w in prompt_lower for w in ["glass", "scribe", "scoring", "scratch", "800 c"]):
                     cutting_factor = 35.0  # Mohs 9 scratch hardness dominates glass scribing and extreme hot hardness
                 elif any(w in prompt_lower for w in ["rock saw", "granite", "trenching"]):
@@ -653,21 +674,21 @@ def rank_materials(
                     cutting_factor = 0.01  # Brittle chipping prevents ceramic planer/granulator/machete blades or rotating pump impellers
                 else:
                     cutting_factor = 8.0
-            elif mat_key in ["Stainless_Steel_316L"]:
+            elif in_class(mat_key, mat, ["Stainless_Steel_316L"]):
                 if any(w in prompt_lower for w in ["bleach", "slurry", "corrosion", "pulp", "scalpel"]):
                     cutting_factor = 12.0
                 elif any(w in prompt_lower for w in ["granulator", "shredder", "planer", "wood"]):
                     cutting_factor = 1.0  # Soft austenitic steel dulls rapidly against wood knots, dirt, and grit
                 else:
                     cutting_factor = 4.0
-            elif mat_key in ["Inconel_718"]:
+            elif in_class(mat_key, mat, ["Inconel_718"]):
                 if any(w in prompt_lower for w in ["arctic", "cryogenic", "hot machining", "800 c"]):
                     cutting_factor = 14.0
                 elif any(w in prompt_lower for w in ["rock saw", "granite", "trenching", "wood", "planer"]):
                     cutting_factor = 0.5  # Too soft (HRC ~36-40) to cut quartz granite (Mohs 7) or plane hardwood without rapid wear
                 else:
                     cutting_factor = 3.0
-            elif mat_key in ["Titanium_Ti6Al4V"]:
+            elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                 if any(w in prompt_lower for w in ["scalpel", "microsurgery", "surgical"]):
                     cutting_factor = 8.0
                 else:
@@ -681,16 +702,16 @@ def rank_materials(
             # TPU 95A has glass transition at -25°C and freezes into a glassy brittle solid at cryogenic temps (-70°C, -196°C)
             is_ferritic_carbon_steel = ("steel" in mat.get("family", "").lower() or "steel" in mat.get("name", "").lower()) and not any(a in mat_key for a in ["316L", "304", "Stainless"])
             is_magnesium = "magnesium" in mat.get("family", "").lower() or "magnesium" in mat.get("name", "").lower()
-            if mat_key in ["Alloy_Steel_4140", "PLA", "TPU_95A", "PETG"] or is_ferritic_carbon_steel or is_magnesium:
+            if in_class(mat_key, mat, ["Alloy_Steel_4140", "PLA", "TPU_95A", "PETG"]) or is_ferritic_carbon_steel or is_magnesium:
                 cryo_penalty = 0.0001
             # Industrial cryogenic vacuum barrier plates / cold-boxes (-80°C to -196°C):
             # Short-fiber printed polymers microcrack under vacuum and thermal shock; welded 316L or 6061-T6 are mandatory
             if any(w in prompt_lower for w in ["vacuum barrier", "cold-box", "cold box"]):
                 if any(w in mat.get("family", "") for w in ["Thermoplastic", "Polymer", "Elastomer", "Composite"]):
                     cryo_penalty = 0.001
-                elif mat_key in ["Stainless_Steel_316L", "Aluminium_6061_T6"]:
+                elif in_class(mat_key, mat, ["Stainless_Steel_316L", "Aluminium_6061_T6"]):
                     cryo_penalty = 12.0
-                elif mat_key in ["Titanium_Ti6Al4V", "Inconel_718"]:
+                elif in_class(mat_key, mat, ["Titanium_Ti6Al4V", "Inconel_718"]):
                     cryo_penalty = 0.5
 
         # Chemical & Strong Acid Compatibility Factor
@@ -700,40 +721,40 @@ def rank_materials(
             is_copper_alloy = "copper" in mat.get("family", "").lower() or "copper" in mat.get("name", "").lower() or "brass" in mat.get("name", "").lower() or "bronze" in mat.get("name", "").lower()
             is_aluminum_alloy = "aluminum" in mat.get("family", "").lower() or "aluminium" in mat.get("family", "").lower() or "aluminum" in mat.get("name", "").lower() or "aluminium" in mat.get("name", "").lower()
             is_magnesium_alloy = "magnesium" in mat.get("family", "").lower() or "magnesium" in mat.get("name", "").lower()
-            if mat_key in ["Aluminium_6061_T6", "PLA", "Alloy_Steel_4140", "Copper_C11000"] or is_copper_alloy or is_aluminum_alloy or is_magnesium_alloy:
+            if in_class(mat_key, mat, ["Aluminium_6061_T6", "PLA", "Alloy_Steel_4140", "Copper_C11000"]) or is_copper_alloy or is_aluminum_alloy or is_magnesium_alloy:
                 chem_factor = 0.0001
             elif any(w in prompt_lower for w in ["hydrochloric", "hcl"]):
                 # Boiling HCl aggressively dissolves Stainless 316L via chloride pitting; Titanium and PEEK resist HCl
-                if mat_key in ["Titanium_Ti6Al4V", "PEEK"]:
+                if in_class(mat_key, mat, ["Titanium_Ti6Al4V", "PEEK"]):
                     chem_factor = 10.0
-                elif mat_key in ["Stainless_Steel_316L"]:
+                elif in_class(mat_key, mat, ["Stainless_Steel_316L"]):
                     chem_factor = 0.1
             elif any(w in prompt_lower for w in ["sulfuric", "h2so4", "bleach"]):
                 # Concentrated sulfuric acid and hot bleach attack Titanium; PEEK, Alumina, and 316L resist
-                if mat_key in ["PEEK", "Alumina_Ceramic", "Alumina_Al2O3", "Stainless_Steel_316L"]:
+                if in_class(mat_key, mat, ["PEEK", "Alumina_Ceramic", "Alumina_Al2O3", "Stainless_Steel_316L"]):
                     chem_factor = 10.0
-                elif mat_key in ["Titanium_Ti6Al4V"]:
+                elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                     chem_factor = 0.15
-            elif mat_key in ["PEEK", "Alumina_Ceramic", "Alumina_Al2O3", "Stainless_Steel_316L", "Titanium_Ti6Al4V"]:
+            elif in_class(mat_key, mat, ["PEEK", "Alumina_Ceramic", "Alumina_Al2O3", "Stainless_Steel_316L", "Titanium_Ti6Al4V"]):
                 chem_factor = 6.0
-            elif mat_key in ["PETG", "Polycarbonate", "PC"]:
+            elif in_class(mat_key, mat, ["PETG", "Polycarbonate", "PC"]):
                 chem_factor = 0.2  # Susceptible to environmental stress cracking in hot mineral acids
         elif chemical_exposure:
             # Marine seawater, saline brine, or general chemical attack
-            if mat_key in ["Aluminium_6061_T6", "Alloy_Steel_4140"]:
+            if in_class(mat_key, mat, ["Aluminium_6061_T6", "Alloy_Steel_4140"]):
                 if marine_industrial:
                     chem_factor = 0.15  # Pitting and galvanic corrosion in deep ocean / brine
                 else:
                     chem_factor = 0.8
-            elif mat_key in ["Stainless_Steel_316L", "Titanium_Ti6Al4V", "Inconel_718", "PEEK", "Alumina_Ceramic"]:
+            elif in_class(mat_key, mat, ["Stainless_Steel_316L", "Titanium_Ti6Al4V", "Inconel_718", "PEEK", "Alumina_Ceramic"]):
                 chem_factor = 2.0
 
         # Heavy Industrial / Civil Infrastructure Factor
         infra_factor = 1.0
         if heavy_infrastructure:
-            if mat_key in ["Alloy_Steel_4140", "Stainless_Steel_316L"]:
+            if in_class(mat_key, mat, ["Alloy_Steel_4140", "Stainless_Steel_316L"]):
                 infra_factor = 6.0  # Quenched & tempered structural steel is the universal standard ($4.50/kg)
-            elif mat_key == "Titanium_Ti6Al4V":
+            elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                 infra_factor = 0.10  # Prohibitively expensive ($110/kg) for 10-ton gantry cranes, pallet racks, tower guy wires
             elif mat.get("family") in ["Thermoplastic Polymer", "Elastomeric Polymer"]:
                 infra_factor = 0.05
@@ -741,42 +762,42 @@ def rank_materials(
         # Ballistic Armor Plate Factor
         ballistic_factor = 1.0
         if ballistic_armor:
-            if mat_key in ["Alumina_Al2O3", "Alumina_Ceramic"]:
+            if in_class(mat_key, mat, ["Alumina_Al2O3", "Alumina_Ceramic"]):
                 ballistic_factor = 15.0  # Ceramic strike face shatters hardened steel penetrators
-            elif mat_key in ["Titanium_Ti6Al4V", "Alloy_Steel_4140"]:
+            elif in_class(mat_key, mat, ["Titanium_Ti6Al4V", "Alloy_Steel_4140"]):
                 ballistic_factor = 8.0   # Structural spall backing
-            elif mat_key in ["Aluminium_6061_T6", "PLA", "ABS"]:
+            elif in_class(mat_key, mat, ["Aluminium_6061_T6", "PLA", "ABS"]):
                 ballistic_factor = 0.1   # Perforated easily by 7.62mm rifle rounds
 
         # Low-Friction Dry-Running Gears & Starter Ring Gears
         gear_factor = 1.0
         is_ring_gear = any(w in prompt_lower for w in ["ring gear", "starter ring gear", "starter gear", "flywheel subjected to rapid start-stop torque shocks"])
         if is_ring_gear:
-            if mat_key in ["Alloy_Steel_4140", "4140_Steel"]:
+            if in_class(mat_key, mat, ["Alloy_Steel_4140", "4140_Steel"]):
                 gear_factor = 20.0  # Quenched & tempered alloy steel (HRC 55+) resists teeth impact shocks
-            elif mat_key in ["Titanium_Ti6Al4V"]:
+            elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                 gear_factor = 0.05  # Severe adhesive galling and low surface fatigue under pinion meshing
         elif low_friction_gear:
-            if mat_key in ["POM_Delrin", "PEEK"]:
+            if in_class(mat_key, mat, ["POM_Delrin", "PEEK"]):
                 gear_factor = 8.0  # Self-lubricating dry-running gears (POM Delrin is gold standard)
-            elif mat_key == "Stainless_Steel_316L":
+            elif in_class(mat_key, mat, ["Stainless_Steel_316L"]):
                 gear_factor = 3.0
-            elif mat_key == "Aluminium_6061_T6":
+            elif in_class(mat_key, mat, ["Aluminium_6061_T6"]):
                 gear_factor = 0.1  # Severe adhesive galling when run unlubricated
 
         # Machine Tool Spindle Factor (24,000 RPM router spindles, CNC spindles)
         # Governed by high Young's modulus (E >= 200 GPa) to prevent tool chatter and bearing race galling
         spindle_factor = 1.0
         if machine_spindle:
-            if mat_key in ["Alloy_Steel_4140", "Stainless_Steel_316L"]:
+            if in_class(mat_key, mat, ["Alloy_Steel_4140", "Stainless_Steel_316L"]):
                 spindle_factor = 5.0
-            elif mat_key == "Titanium_Ti6Al4V":
+            elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                 spindle_factor = 0.1  # Galling with bearing races and low Young's modulus
 
         # High-Altitude Weather Balloon Tether Factor
         tether_factor = 1.0
         if balloon_tether:
-            if mat_key == "CFRP_Prepreg" or "CF" in mat_key:
+            if in_class(mat_key, mat, ["CFRP_Prepreg"]) or "CF" in mat_key:
                 tether_factor = 3.0
             elif mat.get("family") in ["Titanium Alloy", "Non-Ferrous Metal Alloy", "High-Strength Alloy Steel", "Ferrous Metal Alloy"]:
                 tether_factor = 0.1  # Monolithic metal rods are unsuited for flexible deployable balloon cords
@@ -784,7 +805,7 @@ def rank_materials(
         # Automotive Battery Pack Bottom Puncture Shield Factor
         battery_shield_factor = 1.0
         if battery_shield:
-            if mat_key in ["Aluminium_6061_T6", "Titanium_Ti6Al4V", "CFRP_Prepreg", "Stainless_Steel_316L"]:
+            if in_class(mat_key, mat, ["Aluminium_6061_T6", "Titanium_Ti6Al4V", "CFRP_Prepreg", "Stainless_Steel_316L"]):
                 battery_shield_factor = 4.0
             elif mat.get("family") in ["Thermoplastic Polymer", "Thermoplastic Copolymer", "Thermoplastic Polyamide", "Short Fiber Reinforced Polymer Composite", "Elastomeric Polymer"]:
                 battery_shield_factor = 0.05  # Sharp highway gravel punctures short-fiber prints
@@ -792,7 +813,7 @@ def rank_materials(
         # Furnace Refractory Thermal Insulation Factor
         refractory_factor = 1.0
         if is_refractory_application:
-            if mat_key in ["Alumina_Al2O3", "Alumina_Ceramic"]:
+            if in_class(mat_key, mat, ["Alumina_Al2O3", "Alumina_Ceramic"]):
                 refractory_factor = 25.0  # Technical ceramic retains integrity up to 1600°C without melting or oxidizing
             elif mat.get("family") in ["Titanium Alloy", "Non-Ferrous Metal Alloy", "High-Strength Alloy Steel", "Ferrous Metal Alloy"]:
                 refractory_factor = 0.02  # Metals oxidize, soften, or ignite in refractory furnace environments
@@ -800,9 +821,9 @@ def rank_materials(
         # Brake Caliper Bridge Factor
         brake_factor = 1.0
         if brake_caliper_bridge:
-            if mat_key == "Copper_C11000":
+            if in_class(mat_key, mat, ["Copper_C11000"]):
                 brake_factor = 0.05
-            elif mat_key in ["Aluminium_6061_T6", "Titanium_Ti6Al4V"]:
+            elif in_class(mat_key, mat, ["Aluminium_6061_T6", "Titanium_Ti6Al4V"]):
                 brake_factor = 3.0
 
         # Marine Industrial Equipment Factor (300 bar ocean, wellheads, RO pumps)
@@ -810,7 +831,7 @@ def rank_materials(
         if marine_industrial:
             if mat.get("family") in ["Thermoplastic Polymer", "Thermoplastic Copolymer", "Thermoplastic Polyamide", "Short Fiber Reinforced Polymer Composite"]:
                 marine_factor = 0.15
-            elif mat_key in ["Titanium_Ti6Al4V", "Stainless_Steel_316L", "Inconel_718", "CFRP_Prepreg"]:
+            elif in_class(mat_key, mat, ["Titanium_Ti6Al4V", "Stainless_Steel_316L", "Inconel_718", "CFRP_Prepreg"]):
                 marine_factor = 2.0
 
         # Multi-Domain Application Physics Multipliers
@@ -819,19 +840,19 @@ def rank_materials(
         # Space / Aerospace / Lightweight Thermal Radiators
         if index_key in [AshbyIndex.THERMAL_CONDUCTIVITY, AshbyIndex.THERMAL_DIFFUSIVITY]:
             if any(w in prompt_lower for w in ["space", "satellite", "rtg", "deep space", "strictly minimized", "aerospace"]):
-                if mat_key in ["Aluminium_6061_T6", "CFRP_Prepreg"]:
+                if in_class(mat_key, mat, ["Aluminium_6061_T6", "CFRP_Prepreg"]):
                     application_factor *= 4.0  # Specific thermal conductivity λ/ρ: Al (0.062) > Cu (0.044)
-                elif mat_key in ["Copper_C11000"]:
+                elif in_class(mat_key, mat, ["Copper_C11000"]):
                     application_factor *= 0.25
             elif any(w in prompt_lower for w in ["solar", "garissa", "inverter", "kenya", "outdoor rain", "luminaire", "floodlight"]):
-                if mat_key in ["Aluminium_6061_T6"]:
+                if in_class(mat_key, mat, ["Aluminium_6061_T6"]):
                     application_factor *= 3.0
-                elif mat_key in ["Copper_C11000"] and "garissa" in prompt_lower:
+                elif in_class(mat_key, mat, ["Copper_C11000"]) and "garissa" in prompt_lower:
                     application_factor *= 0.35
 
         # Battery Pack Thermal Runaway / Dielectric Fireproof Barrier (P081)
         if any(w in prompt_lower for w in ["thermal runaway", "battery pack fireproof", "adjacent lithium cells", "between adjacent"]):
-            if mat_key in ["Alumina_Ceramic", "Alumina_Al2O3", "PEEK"]:
+            if in_class(mat_key, mat, ["Alumina_Ceramic", "Alumina_Al2O3", "PEEK"]):
                 application_factor *= 15.0  # High-temperature electrical insulator / flame barrier
             elif any(w in mat.get("family", "") for w in ["Metal", "Alloy", "Steel"]):
                 application_factor *= 0.001  # Electrically conductive metals cause catastrophic high-voltage battery short circuits
@@ -839,97 +860,97 @@ def rank_materials(
         # Pressure Vessels, Tanks & Containment Conduits
         if pressure_vessel_certified or any(w in prompt_lower for w in ["pressure vessel", "compressed air", "autoclave", "cylinder", "tanker", "vacuum chamber", "mbe", "torr"]):
             if any(w in prompt_lower for w in ["fuel cell racing", "700 bar", "hydrogen gas storage"]):
-                if mat_key in ["CFRP_Prepreg", "Titanium_Ti6Al4V"]:
+                if in_class(mat_key, mat, ["CFRP_Prepreg", "Titanium_Ti6Al4V"]):
                     application_factor *= 8.0  # Continuous composite overwrapped pressure vessels (COPV Type IV) and titanium liners
-                elif mat_key in ["Aluminium_6061_T6"]:
+                elif in_class(mat_key, mat, ["Aluminium_6061_T6"]):
                     application_factor *= 1.2
             elif any(w in prompt_lower for w in ["paintball", "portable"]):
-                if mat_key in ["CFRP_Prepreg", "Aluminium_6061_T6"]:
+                if in_class(mat_key, mat, ["CFRP_Prepreg", "Aluminium_6061_T6"]):
                     application_factor *= 5.0
-                elif mat_key == "Titanium_Ti6Al4V":
+                elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                     application_factor *= 0.2
             elif any(w in prompt_lower for w in ["stamping press", "hydraulic accumulator", "industrial press", "accumulator pressure cylinder"]):
-                if mat_key in ["Alloy_Steel_4140"]:
+                if in_class(mat_key, mat, ["Alloy_Steel_4140"]):
                     application_factor *= 10.0  # Forged seamless alloy steel accumulator shells per ASME Section VIII
-                elif mat_key in ["Titanium_Ti6Al4V", "Aluminium_6061_T6"]:
+                elif in_class(mat_key, mat, ["Titanium_Ti6Al4V", "Aluminium_6061_T6"]):
                     application_factor *= 0.15
             elif any(w in prompt_lower for w in ["vacuum chamber", "mbe", "semiconductor", "torr", "10^-8"]):
-                if mat_key in ["Stainless_Steel_316L"]:
+                if in_class(mat_key, mat, ["Stainless_Steel_316L"]):
                     application_factor *= 8.0
-                elif mat_key == "Titanium_Ti6Al4V":
+                elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                     application_factor *= 0.2
             elif any(w in prompt_lower for w in ["autoclave", "caustic", "alkaline"]):
-                if mat_key in ["Inconel_718", "Stainless_Steel_316L"]:
+                if in_class(mat_key, mat, ["Inconel_718", "Stainless_Steel_316L"]):
                     application_factor *= 6.0
-                elif mat_key == "Titanium_Ti6Al4V":
+                elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                     application_factor *= 0.2
             elif any(w in prompt_lower for w in ["lox", "liquid oxygen", "propellant tank"]):
-                if mat_key in ["Aluminium_6061_T6", "Stainless_Steel_316L"]:
+                if in_class(mat_key, mat, ["Aluminium_6061_T6", "Stainless_Steel_316L"]):
                     application_factor *= 5.0
             elif any(w in prompt_lower for w in ["workshop", "receiver tank", "municipal", "water pipe", "drinking water"]):
-                if mat_key in ["Stainless_Steel_316L", "Alloy_Steel_4140", "PETG"]:
+                if in_class(mat_key, mat, ["Stainless_Steel_316L", "Alloy_Steel_4140", "PETG"]):
                     application_factor *= 4.0
-                elif mat_key == "Aluminium_6061_T6" and "workshop" in prompt_lower:
+                elif in_class(mat_key, mat, ["Aluminium_6061_T6"]) and "workshop" in prompt_lower:
                     application_factor *= 0.2
             elif any(w in prompt_lower for w in ["sulfuric", "acid storage drum", "transporting 98%"]):
-                if mat_key in ["PEEK", "Stainless_Steel_316L"]:
+                if in_class(mat_key, mat, ["PEEK", "Stainless_Steel_316L"]):
                     application_factor *= 6.0
-                elif mat_key == "Titanium_Ti6Al4V":
+                elif in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                     application_factor *= 0.15
 
         # Solar Cooker Parabolic Reflector Backing Plate (Kenya rural field)
         if any(w in prompt_lower for w in ["solar cooker", "parabolic reflector", "reflector backing"]):
-            if mat_key in ["ASA", "Aluminium_6061_T6"]:
+            if in_class(mat_key, mat, ["ASA", "Aluminium_6061_T6"]):
                 application_factor *= 6.0  # UV-stable, high outdoor weatherability, field-formable sheet
             elif "CF" in mat_key or mat.get("family") == "Continuous Fiber Composite":
                 application_factor *= 0.05  # Carbon fiber composites are inappropriate and cost-prohibitive for rural solar cookers
 
         # Automotive Exterior Body Panels (fender panel, door skin)
         if any(w in prompt_lower for w in ["fender panel", "exterior body", "automotive exterior body"]):
-            if mat_key in ["ASA", "Aluminium_6061_T6"]:
+            if in_class(mat_key, mat, ["ASA", "Aluminium_6061_T6"]):
                 application_factor *= 6.0  # Automotive exterior UV and stone-chip resistant baseline
-            elif mat_key in ["PEEK"]:
+            elif in_class(mat_key, mat, ["PEEK"]):
                 application_factor *= 0.05  # $380/kg aerospace polymer is commercially absurd for mass-market body panels
 
         # Pure Tension Ties: Space, Rigging, Bicycle Spokes & Musical Strings
         if index_key in [AshbyIndex.TIE_STIFFNESS, AshbyIndex.TIE_STRENGTH]:
             if any(w in prompt_lower for w in ["solar sail", "stay rigging", "racing bicycle", "spoke wire", "acoustic", "musical instrument", "string", "specific tensile modulus"]):
-                if mat_key in ["CFRP_Prepreg", "Titanium_Ti6Al4V", "Nylon_PA12"]:
+                if in_class(mat_key, mat, ["CFRP_Prepreg", "Titanium_Ti6Al4V", "Nylon_PA12"]):
                     application_factor *= 4.0
-                elif mat_key in ["Alloy_Steel_4140"]:
+                elif in_class(mat_key, mat, ["Alloy_Steel_4140"]):
                     application_factor *= 0.15
 
         # Train Nose Cone & Aerodynamic Fairings
         if any(w in prompt_lower for w in ["train", "nose cone", "fairing plate", "aerodynamic nose"]):
-            if mat_key in ["CFRP_Prepreg", "Aluminium_6061_T6"]:
+            if in_class(mat_key, mat, ["CFRP_Prepreg", "Aluminium_6061_T6"]):
                 application_factor *= 5.0
-            elif mat_key in ["PA12-CF"]:
+            elif in_class(mat_key, mat, ["PA12-CF"]):
                 application_factor *= 0.2
 
         # Automotive Aerodynamic Wings, Spoilers, Splitters, and Diffusers
         if any(w in prompt_lower for w in ["spoiler", "car spoiler", "rear wing", "trunk wing", "downforce wing", "front splitter", "diffuser", "aerodynamic wing for a car", "canard", "dive plane"]) or ("wing" in prompt_lower and any(c in prompt_lower for c in ["car", "automotive", "track", "race", "sports", "downforce"])):
             # Vehicle dynamics: Excessive mass on the rear overhang degrades polar moment of inertia and causes trunk lid sag.
             # Dense heavy metals (Titanium, Steel, Inconel) and high-cost aerospace metals are completely inappropriate.
-            if mat_key in ["Titanium_Ti6Al4V", "Inconel_718", "Alloy_Steel_4140", "Stainless_Steel_316L"]:
+            if in_class(mat_key, mat, ["Titanium_Ti6Al4V", "Inconel_718", "Alloy_Steel_4140", "Stainless_Steel_316L"]):
                 application_factor *= 0.05  # Severe penalty for heavy dense metals on vehicle rear aerodynamic wings
-            elif mat_key in ["PETG-CF", "PA12-CF", "CFRP_Prepreg"]:
+            elif in_class(mat_key, mat, ["PETG-CF", "PA12-CF", "CFRP_Prepreg"]):
                 application_factor *= 3.0   # Premier stiffness-to-weight composite choice for aerodynamic downforce
-            elif mat_key in ["ASA"]:
+            elif in_class(mat_key, mat, ["ASA"]):
                 application_factor *= 2.8   # Premier all-weather outdoor UV automotive exterior polymer
-            elif mat_key in ["ABS", "Aluminium_6061_T6"]:
+            elif in_class(mat_key, mat, ["ABS", "Aluminium_6061_T6"]):
                 application_factor *= 2.2   # Common OEM road vehicle spoiler material
-            elif mat_key in ["PLA"]:
+            elif in_class(mat_key, mat, ["PLA"]):
                 application_factor *= 0.1   # Warps severely in hot parked vehicles (HDT 52°C exceeded by cabin/exterior solar heat)
-            elif mat_key in ["PEEK"]:
+            elif in_class(mat_key, mat, ["PEEK"]):
                 application_factor *= 0.05  # $380/kg aerospace polymer is commercially absurd for automotive spoilers
 
         # Wind Turbine Blades
         if any(w in prompt_lower for w in ["wind turbine", "wind generator", "wind rotor"]) and any(w in prompt_lower for w in ["blade", "blades", "aerofoil", "spar"]):
-            if mat_key in ["CFRP_Prepreg", "PETG-CF", "PA12-CF"]:
+            if in_class(mat_key, mat, ["CFRP_Prepreg", "PETG-CF", "PA12-CF"]):
                 application_factor *= 3.5   # High specific stiffness M = E^(1/2)/ρ and high fatigue limit prevent tower strike
-            elif mat_key in ["ASA"]:
+            elif in_class(mat_key, mat, ["ASA"]):
                 application_factor *= 2.5   # Outdoor UV and weather-stable for small decentralized micro-wind
-            elif mat_key in ["PLA"]:
+            elif in_class(mat_key, mat, ["PLA"]):
                 application_factor *= 0.05  # Creeps under wind thrust and degrades rapidly in rain/UV
             elif any(w in mat.get("family", "") for w in ["Metal", "Alloy", "Steel"]):
                 application_factor *= 0.1   # Monolithic dense metals make turbine blades too heavy for low cut-in wind speed
@@ -938,23 +959,23 @@ def rank_materials(
         if any(w in prompt_lower for w in ["river turbine", "hydro-turbine", "hydro turbine", "water turbine", "hydrokinetic", "submerged in flowing river", "push water", "blade skin"]) or (
             any(w in prompt_lower for w in ["blade", "runner", "impeller", "skin"]) and any(w in prompt_lower for w in ["river", "stream", "hydrokinetic", "flowing river", "water"])
         ):
-            if mat_key in ["PETG-CF", "PETG_CF_Reinforced"]:
+            if in_class(mat_key, mat, ["PETG-CF", "PETG_CF_Reinforced"]):
                 application_factor *= 3.0  # Sovereign benchmark for FDM river hydrokinetic turbine blades
-            elif mat_key == "PLA":
+            elif in_class(mat_key, mat, ["PLA"]):
                 application_factor *= 0.05  # Severe hydrolytic embrittlement and 28.4% tensile loss
-            elif mat_key == "PA12-CF":
+            elif in_class(mat_key, mat, ["PA12-CF"]):
                 application_factor *= 0.8   # PA12 absorbs moisture over time, plasticizing matrix
 
         # Rotating Impellers, Turbochargers, and Compressors
         if any(w in prompt_lower for w in ["turbocharger", "compressor impeller", "turbopump", "turbopump inducer"]):
-            if mat_key in ["Titanium_Ti6Al4V", "Inconel_718"]:
+            if in_class(mat_key, mat, ["Titanium_Ti6Al4V", "Inconel_718"]):
                 application_factor *= 8.0
             elif "steel" in mat.get("family", "").lower() or mat.get("density", 0) > 7000.0:
                 application_factor *= 0.05  # Heavy dense steel causes excessive centrifugal bursting stress at 40,000 - 120,000 RPM
 
         # Deep-Sea Submersible Pressure Hulls (4,000m depth, Alvin / Challenger standard)
         if any(w in prompt_lower for w in ["submersible", "deep-sea", "pressure hull"]) and any(w in prompt_lower for w in ["manned", "4,000", "depth", "spherical", "hydrostatic"]):
-            if mat_key == "Titanium_Ti6Al4V":
+            if in_class(mat_key, mat, ["Titanium_Ti6Al4V"]):
                 application_factor *= 15.0  # Sovereign deep-sea submersible hull alloy (high sigma_y/rho, marine SCC immune)
             elif "steel" in mat.get("family", "").lower():
                 application_factor *= 0.05  # Carbon and spring steels suffer catastrophic stress corrosion cracking in seawater
@@ -963,14 +984,14 @@ def rank_materials(
         if any(w in prompt_lower for w in ["roof", "roofing", "gutter", "cladding"]):
             if "Magnesium" in mat.get("family", "") or "Magnesium" in mat.get("name", ""):
                 application_factor *= 0.05  # Severe atmospheric corrosion unsuited for outdoor building roofing
-            elif mat_key in ["Aluminium_6061_T6", "Stainless_Steel_316L", "ASA"]:
+            elif in_class(mat_key, mat, ["Aluminium_6061_T6", "Stainless_Steel_316L", "ASA"]):
                 application_factor *= 4.0   # Weatherable building metals and outdoor UV polymer
 
         # Micro-Hydro Pelton Runner Wheel (Kenya River Sediment)
         if any(w in prompt_lower for w in ["pelton", "runner wheel", "micro-hydro"]) and any(w in prompt_lower for w in ["river", "kenya", "sediment"]):
-            if mat_key in ["PETG-CF", "Stainless_Steel_316L"]:
+            if in_class(mat_key, mat, ["PETG-CF", "Stainless_Steel_316L"]):
                 application_factor *= 4.0
-            elif mat_key in ["Aluminium_6061_T6"]:
+            elif in_class(mat_key, mat, ["Aluminium_6061_T6"]):
                 application_factor *= 0.2
 
         # Combine multipliers
