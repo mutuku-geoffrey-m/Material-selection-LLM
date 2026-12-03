@@ -57,7 +57,7 @@ If you are unsure, default to generic_mechanical_component.
 Respond with ONLY the exact string of the category. Do not add any other words or punctuation."""
 
     try:
-        model_name = os.getenv("LOCAL_MODEL", "llama3.2:3b")
+        model_name = __import__("src.hardware", fromlist=["default_model"]).default_model()
         req_data = json.dumps({
             "model": model_name,
             "prompt": f"User part: {prompt}",

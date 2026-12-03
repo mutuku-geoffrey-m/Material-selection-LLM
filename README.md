@@ -25,7 +25,7 @@ EMS-OS addresses this by separating language understanding from engineering calc
 
 The pipeline comprises the following stages.
 
-1. **Language understanding.** The local model (`llama3.2:3b`, served by Ollama) extracts the component type, governing load case, service temperature and pressure, environment, chemical media and any restriction to a material family. Output is constrained to a JSON schema and validated; if the model is unavailable the rule-based parser is used and the report states which interpretation was applied.
+1. **Language understanding.** The local model (Llama 3.2, served by Ollama; see 4.3 for the size chosen from the installed memory) extracts the component type, governing load case, service temperature and pressure, environment, chemical media and any restriction to a material family. Output is constrained to a JSON schema and validated; if the model is unavailable the rule-based parser is used and the report states which interpretation was applied.
 2. **Physical gating.** Materials that cannot satisfy hard constraints are removed, including service temperature, cryogenic ductility, optical transparency, non-magnetic service, requested family and chemical compatibility (for example liquid gallium against aluminium and copper). A table of common melts (gold, silver, platinum, copper, brass, bronze, aluminium, zinc, lead, tin, magnesium, glass and steel) records each melting point, the families the melt attacks and the families normally used to handle it; the stated service temperature is checked against the melting point, and a missing temperature is taken as the melting point plus 50 °C.
 3. **Ashby screening.** Analytical Ashby indices are evaluated for the governing load case over the materials catalogue.
 4. **Techno-economic evaluation.** Delivered Duty Paid cost to Nairobi via Mombasa is computed from each material's price, with freight, insurance, EAC customs duty, Import Declaration Fee, Railway Development Levy, VAT, port handling and clearance, together with lead-time safety stock and economic order quantity.
@@ -131,22 +131,24 @@ Where:
 
 ### 4.1 One-click start (Windows)
 
-Run `EMS-OS.exe` (or `Start_EMS-OS.bat` if the executable has not been built). On first use the launcher installs any missing component (Python 3.12, Ollama, the Python dependencies and the `llama3.2:3b` model, approximately 2 GB), creates an `EMS-OS` shortcut on the desktop and opens the interface at `http://localhost:8501`. On later runs it only verifies the installation, starts Ollama and the interface if they are not running, loads the model into memory and opens the browser. Progress is printed in the launcher window and recorded in `launcher.log`. The first run requires an internet connection; afterwards the system operates offline except for the optional cloud arbitration.
+Run `EMS-OS.exe` (or `Start_EMS-OS.bat` if the executable has not been built). On first use the launcher installs any missing component (Python 3.12, Ollama, the Python dependencies and the language model, approximately 1.3 GB for `llama3.2:1b` or 2 GB for `llama3.2:3b`), creates an `EMS-OS` shortcut on the desktop and opens the interface at `http://localhost:8501`. On later runs it only verifies the installation, starts Ollama and the interface if they are not running, loads the model into memory and opens the browser. Progress is printed in the launcher window and recorded in `launcher.log`. The first run requires an internet connection; afterwards the system operates offline except for the optional cloud arbitration.
 
 To rebuild the executable, run `launcher\build_exe.bat` on a Windows computer with Python installed.
 
 ### 4.2 Manual installation
 
-1. Install [Ollama](https://ollama.com) and download the model: `ollama pull llama3.2:3b`.
+1. Install [Ollama](https://ollama.com) and download the model that suits the computer: `ollama pull llama3.2:1b` below 12 GB of memory (including the 8 GB reference computer) or `ollama pull llama3.2:3b` from 12 GB; `python scripts/system_check.py` prints the recommendation.
 2. Create and activate a virtual environment: `python -m venv .venv`, then `.venv\Scripts\activate` (Windows) or `source .venv/bin/activate` (Linux, macOS).
 3. Install the dependencies: `pip install -r requirements.txt`.
 4. Copy `.env.example` to `.env` and adjust the values if required.
+
+The project's reference computer has 8 GB of system memory and no assumptions beyond that: the software reads the installed memory and processor count (`src/hardware.py`), shows them in the sidebar, and records them with each benchmark run in `benchmark_summary.json`.
 
 ### 4.3 Configuration
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `LOCAL_MODEL` | `llama3.2:3b` | Ollama model used for language understanding and commentary |
+| `LOCAL_MODEL` | chosen from memory | Ollama model for language understanding and commentary. When unset, `llama3.2:1b` is used below 12 GB of memory and `llama3.2:3b` from 12 GB; a value set here always wins |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama endpoint |
 | `EMS_UNDERSTANDING_TIMEOUT_S` | 120 | Time allowed for the model to interpret a brief |
 | `EMS_LLM_TIMEOUT_S` | 120 | Idle timeout for streamed commentary |
@@ -162,7 +164,7 @@ Cloud arbitration runs automatically when the top two candidates differ by no mo
 
 ### 4.4 Troubleshooting
 
-- **Interface reports that the model is not installed.** Run `ollama pull llama3.2:3b`, or reopen the launcher, which installs it.
+- **Interface reports that the model is not installed.** Run `ollama pull` with the model named in the sidebar, or reopen the launcher, which installs it.
 - **No commentary in the report.** The report states the reason. Confirm with `ollama list` that the service is running and the model is present; the first request after start-up is slower because the model is being loaded.
 - **Port 8501 in use.** Set `STREAMLIT_SERVER_PORT` in `.env`.
 - **Launcher problems.** Consult `launcher.log` in the project folder.
@@ -213,7 +215,7 @@ Three scripts keep the documentation and the model choice evidence-based. `pytho
 
 ## 7. Limitations
 
-- The language model is small (3 billion parameters). Its output is validated and its commentary is restricted to catalogue values, but unusual briefs may still be misread and the commentary must be verified before use; the decision provenance panel shows when the rule-based parser was used instead.
+- The language model is small (1 or 3 billion parameters, according to the memory of the computer). Its output is validated and its commentary is restricted to catalogue values, but unusual briefs may still be misread and the commentary must be verified before use; the decision provenance panel shows when the rule-based parser was used instead.
 - Slender compression members (struts, push-rods, wishbones and support columns) are ranked by the Euler-buckling index $E^{1/2}/\rho$, which has the same form as the beam-stiffness index M3 and is reported under its own label. For safety-critical duty, cast grades, metals below 200 MPa yield strength or 8 % elongation, and 2xxx or 7xxx aluminium in the T6 tempers (susceptible to stress-corrosion cracking) are excluded, and grades with equal index values are ordered by yield strength.
 - Catalogue prices, lead times and sourcing categories are family-level estimates (for example, one price for all aluminium alloys), so grades of the same base metal are separated mainly by their properties. Aerospace-grade 2xxx and 7xxx aluminium is assigned to a European source. These figures should be replaced with supplier quotations before procurement decisions, and toughness, weldability and fabrication cost are not modelled (for example, 4130 steel is the usual choice for tubular racing suspension members, but ranks below aluminium on stiffness per unit mass).
 - The molten-media table is general engineering guidance covering the melts listed above and should be confirmed against supplier and handbook data. The catalogue currently contains four technical ceramics and no graphite, zirconia, silicon nitride or refractory metals, so refractory selections are limited to alumina and silicon carbide until further grades are added.

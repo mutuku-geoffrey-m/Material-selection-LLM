@@ -34,7 +34,17 @@ with open(out, "w", newline="", encoding="utf-8-sig") as f:
 
 top1 = collections.Counter(r[4].split(" | ")[0] for r in rows if r[4])
 lat.sort()
-print(f"Scenarios: {len(rows)}   mean {sum(lat)/len(lat):.0f} ms   p95 {lat[int(0.95*len(lat))-1]:.0f} ms")
+mean_ms, p95_ms = sum(lat) / len(lat), lat[int(0.95 * len(lat)) - 1]
+print(f"Scenarios: {len(rows)}   mean {mean_ms:.0f} ms   p95 {p95_ms:.0f} ms")
+import datetime
+import json
+from src.hardware import detect_hardware
+summary = {"date": datetime.date.today().isoformat(), "scenarios": len(rows), "mean_latency_ms": round(mean_ms, 1),
+           "p95_latency_ms": round(p95_ms, 1), "hardware": detect_hardware(),
+           "note": "Deterministic pipeline (parse, Ashby screening, techno-economic ranking) without a language model."}
+with open(os.path.join(ROOT, "benchmark_summary.json"), "w", encoding="utf-8") as handle:
+    json.dump(summary, handle, indent=2)
+print("Wrote benchmark_summary.json (latency together with the hardware description)")
 print("Most frequent #1 picks:")
 for k, v in top1.most_common(6):
     print(f"  {v:3d}  {k}")

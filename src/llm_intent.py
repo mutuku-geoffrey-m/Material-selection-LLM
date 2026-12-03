@@ -16,9 +16,9 @@ from typing import Any, Dict, List, Optional
 from src.ashby_engine import AshbyIndex, INDEX_DESCRIPTIONS
 from src.compatibility import FAMILY_LABELS
 from src.nlp_parser import NLPTranslationLayer
+from src.hardware import default_model
 from src.ollama_settings import base_options
 
-DEFAULT_MODEL = "llama3.2:3b"
 
 COMPONENT_CLASSES: List[str] = [
     "aerospace_airframe_or_drone", "automotive_aerodynamic_wing_or_spoiler", "automotive_impact_component",
@@ -75,7 +75,7 @@ def _base_url() -> str:
 def model_status(base_url: Optional[str] = None, model: Optional[str] = None) -> Dict[str, Any]:
     """Report whether Ollama is reachable, whether the model is installed and loaded in memory, and its memory footprint."""
     base_url = (base_url or _base_url()).rstrip("/")
-    model = model or os.getenv("LOCAL_MODEL", DEFAULT_MODEL)
+    model = model or default_model()
     status = {"daemon": False, "installed": False, "loaded": False, "model": model, "installed_models": [],
               "model_size_gb": None, "loaded_size_gb": None, "estimated_ram_gb": None}
     wanted = model if ":" in model else model + ":latest"
@@ -144,7 +144,7 @@ def extract_hints(prompt: str, base_url: Optional[str] = None, model: Optional[s
                   timeout_s: Optional[float] = None) -> Dict[str, Any]:
     """Ask the local model to read the brief. Returns ``{"hints": dict | None, "error": str | None, "latency_s": float}``."""
     base_url = (base_url or _base_url()).rstrip("/")
-    model = model or os.getenv("LOCAL_MODEL", DEFAULT_MODEL)
+    model = model or default_model()
     timeout_s = timeout_s or float(os.getenv("EMS_UNDERSTANDING_TIMEOUT_S", "120"))
     payload = {
         "model": model,
@@ -229,7 +229,7 @@ def understand(prompt: str, use_llm: bool = True, base_url: Optional[str] = None
                model: Optional[str] = None) -> Dict[str, Any]:
     """Interpret a design brief: local model first, rule-based parser as validator and fallback."""
     spec = NLPTranslationLayer.parse_engineering_prompt(prompt)
-    model = model or os.getenv("LOCAL_MODEL", DEFAULT_MODEL)
+    model = model or default_model()
     understanding: Dict[str, Any] = {"source": "Rule-based parser", "model": None, "latency_s": 0.0, "notes": [], "hints": None}
     if use_llm:
         result = extract_hints(prompt, base_url, model)

@@ -69,8 +69,13 @@ def main(argv=None):
 
     from src.llm_intent import extract_hints, model_status
     from src.ollama_settings import num_ctx, num_thread
-    model = os.getenv("LOCAL_MODEL", "llama3.2:3b")
+    from src.hardware import detect_hardware, default_model, recommended_model, REFERENCE_RAM_GB
+    model = default_model()
     base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+    hw = detect_hardware()
+    report("INFO", f"Hardware: {hw['os']}; {hw['cpu']}; {hw['logical_processors']} logical processors; {hw['ram_total_gb']} GB memory "
+                   f"(reference computer: {REFERENCE_RAM_GB} GB)")
+    report("INFO", f"Model recommended for this memory: {recommended_model()}")
     report("INFO", f"Configured model {model}; inference uses {num_thread()} threads and a {num_ctx()}-token context")
     status = model_status(base_url, model)
     if not status["daemon"]:

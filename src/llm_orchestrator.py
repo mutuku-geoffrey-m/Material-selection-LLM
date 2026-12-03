@@ -1,5 +1,5 @@
 """
-Engineering LLM Orchestrator: Local Standalone Base Engine (llama3.2:3b via Ollama)
+Engineering LLM Orchestrator: Local Standalone Base Engine (Llama 3.2 via Ollama)
 with Automatic Cloud AI / Gemini Internet Arbitration for Close Material Contenders,
 Chain-of-Thought Engineering Reasoning, and Techno-Economic Supply Chain Optimization.
 """
@@ -8,6 +8,7 @@ import os
 import re
 from src.text_matching import as_keyword_text
 from src.materials_db import MATERIALS_DATABASE
+from src.hardware import default_model
 from src.ollama_settings import base_options
 from src.compatibility import (FAMILY_LABELS, is_metal, welded_structure, cryogenic_ductile, commentary_contradicts_directive, load_modes, fails_safety_critical_screen, process_note, safety_critical_duty, service_limit_c, belongs_to_family, family_member_keys,
                                is_high_strength_aluminium_series, marine_service)
@@ -46,7 +47,7 @@ class LLMOrchestrator:
         self.local_endpoint = local_endpoint or f"{base_url}/api/generate"
         self.cloud_api_key = cloud_api_key or os.getenv("GEMINI_API_KEY") or os.getenv("OPENAI_API_KEY")
         self.cloud_model = cloud_model
-        self.local_model = local_model or os.getenv("LOCAL_MODEL", "llama3.2:3b")
+        self.local_model = local_model or default_model()
         # Idle timeouts (seconds) for the local and cloud model calls; configurable through the environment.
         self.local_timeout_s = float(os.getenv("EMS_LLM_TIMEOUT_S", "120"))
         self.cloud_timeout_s = float(os.getenv("EMS_CLOUD_TIMEOUT_S", "20"))

@@ -33,6 +33,9 @@ from src.ashby_engine import (
 from src.hydrodynamics import HydrodynamicsEngine
 from src.nlp_parser import NLPTranslationLayer
 from src.llm_intent import model_status, understand
+from src.hardware import default_model, detect_hardware
+
+LOCAL_MODE_LABEL = f"Local language model ({default_model()} via Ollama) [Primary]"
 from src.rag_engine import RAGEngine
 from src.llm_orchestrator import LLMOrchestrator
 from src.economics_engine import EconomicsEngine
@@ -477,7 +480,7 @@ st.sidebar.markdown("<div style='font-size: 11px; font-weight: 600; text-transfo
 mode_choice = st.sidebar.selectbox(
     "Inference Route",
     [
-        "Local language model (llama3.2:3b via Ollama) [Primary]",
+        LOCAL_MODE_LABEL,
         "Deterministic rule-based solver (no language model)",
         "Cloud API (Google Gemini / OpenAI)"
     ],
@@ -486,7 +489,7 @@ mode_choice = st.sidebar.selectbox(
 )
 
 mode_map = {
-    "Local language model (llama3.2:3b via Ollama) [Primary]": LLMOrchestrator.MODE_LOCAL,
+    LOCAL_MODE_LABEL: LLMOrchestrator.MODE_LOCAL,
     "Deterministic rule-based solver (no language model)": LLMOrchestrator.MODE_AUTONOMOUS_EXPERT,
     "Cloud API (Google Gemini / OpenAI)": LLMOrchestrator.MODE_CLOUD
 }
@@ -514,6 +517,9 @@ st.sidebar.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
+hardware_profile = detect_hardware()
+st.sidebar.caption(f"This computer: {hardware_profile['ram_total_gb']} GB memory, {hardware_profile['logical_processors']} logical processors."
+                   + (f" Version {os.getenv('EMS_VERSION')}." if os.getenv("EMS_VERSION") else ""))
 use_interpretation = st.sidebar.checkbox("Use the language model to read the brief", value=True, key="use_interpretation",
                                          help="When off, the rule-based parser reads the brief (instant). Recommended on slow computers.")
 use_commentary = st.sidebar.checkbox("Write language model commentary", value=True, key="use_commentary",

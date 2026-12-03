@@ -1,9 +1,9 @@
 """
 EMS-OS one-click launcher (Windows).
 
-First run : installs whatever is missing (Python, Ollama, project dependencies, llama3.2:3b model),
+First run : installs whatever is missing (Python, Ollama, project dependencies, the language model),
             creates a desktop shortcut, then opens the Streamlit workbench.
-Later runs: only checks that everything is still in place, starts Ollama / Streamlit if they are
+Later runs: first installs any update from the GitHub repository, then checks that everything is still in place, starts Ollama / Streamlit if they are
             not already running, and opens the browser.
 
 Build the .exe once with build_exe.bat (PyInstaller). Placed in the project root, the exe and the
@@ -14,13 +14,17 @@ from pathlib import Path
 
 APP_PORT = int(os.getenv("STREAMLIT_SERVER_PORT", "8501"))
 OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
-MODEL = os.getenv("LOCAL_MODEL", "llama3.2:3b")
+MODEL = os.getenv("LOCAL_MODEL", "")  # resolved in main(): LOCAL_MODEL, else the model recommended for this computer
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 FROZEN = getattr(sys, "frozen", False)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
-STATE = ROOT / ".ems_setup_state.json"
-LOG = ROOT / "launcher.log"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import updater  # noqa: E402  (launcher/updater.py)
+
+STATE_DIR = updater.state_dir(ROOT)  # state and log live outside the repository, so updates never touch them
+STATE = STATE_DIR / "setup_state.json"
+LOG = STATE_DIR / "launcher.log"
 VENV_PY = ROOT / ".venv" / "Scripts" / "python.exe"
 
 
@@ -271,9 +275,8 @@ def shortcut_exists():
 
 
 # ---------------------------------------------------------------- main
-def load_env_file():
-    """Read .env (LOCAL_MODEL, OLLAMA_BASE_URL, ...) so the launcher uses the same settings as the app."""
-    global MODEL, OLLAMA_URL, APP_PORT
+def read_env_file():
+    """Read .env into the process environment (values already set in the environment win)."""
     env = ROOT / ".env"
     if env.exists():
         for line in env.read_text(encoding="utf-8").splitlines():
@@ -281,7 +284,46 @@ def load_env_file():
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 os.environ.setdefault(k.strip(), v.split("#")[0].strip())
-    MODEL = os.getenv("LOCAL_MODEL", MODEL)
+
+
+def migrate_old_state():
+    """Earlier versions kept the state file in the project folder; move it to the per-user folder."""
+    old = ROOT / ".ems_setup_state.json"
+    if old.exists() and not STATE.exists():
+        try:
+            shutil.copy(old, STATE)
+        except OSError:
+            pass
+
+
+def check_for_updates():
+    """First step of every start: install the newest version from the repository, then restart if the launcher itself changed."""
+    if os.getenv("EMS_UPDATED") == "1":
+        return
+    say("Checking GitHub for updates ...")
+    result = updater.check_and_update(ROOT)
+    say(result.message)
+    if result.status == "updated" and result.changed_launcher:
+        say("The launcher was updated - restarting with the new version.")
+        command = [sys.executable] + ([] if FROZEN else [str(Path(__file__).resolve())])
+        sys.exit(subprocess.call(command, env=dict(os.environ, EMS_UPDATED="1"), cwd=ROOT))
+
+
+def load_env_file():
+    """Read .env (LOCAL_MODEL, OLLAMA_BASE_URL, ...) so the launcher uses the same settings as the app."""
+    global MODEL, OLLAMA_URL, APP_PORT
+    read_env_file()
+    MODEL = os.getenv("LOCAL_MODEL") or MODEL
+    if not MODEL:
+        sys.path.insert(0, str(ROOT))
+        try:
+            from src.hardware import recommended_model, ram_gb
+            MODEL = recommended_model()
+            memory = ram_gb()["total"]
+            say(f"Detected {memory:.1f} GB of memory: using {MODEL} (set LOCAL_MODEL in .env to choose another model)." if memory
+                else f"Memory could not be read: using {MODEL}.")
+        except Exception:
+            MODEL = "llama3.2:1b"
     OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", OLLAMA_URL).rstrip("/")
     APP_PORT = int(os.getenv("STREAMLIT_SERVER_PORT", str(APP_PORT)))
 
@@ -294,6 +336,10 @@ def main():
         say("EMS-OS is already running - opening the browser.")
         webbrowser.open(f"http://localhost:{APP_PORT}")
         return
+
+    migrate_old_state()
+    read_env_file()
+    check_for_updates()
 
     fast = VENV_PY.exists() and load_state().get("requirements_sha") == hashlib.sha256(
         (ROOT / "requirements.txt").read_bytes()).hexdigest()
@@ -317,7 +363,8 @@ def main():
     say(f"Launching the workbench at http://localhost:{APP_PORT}")
     proc = subprocess.Popen([str(VENV_PY), "-m", "streamlit", "run", "app.py",
                              "--server.port", str(APP_PORT), "--server.address", "127.0.0.1", "--server.headless", "true",
-                             "--browser.gatherUsageStats", "false"], cwd=ROOT)
+                             "--browser.gatherUsageStats", "false"], cwd=ROOT,
+                            env=dict(os.environ, EMS_VERSION=updater.current_version(ROOT)))
     for _ in range(90):
         if port_open(APP_PORT):
             break
