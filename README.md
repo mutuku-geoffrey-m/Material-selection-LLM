@@ -99,6 +99,8 @@ Where:
 ├── .streamlit/config.toml         Interface theme and server settings
 ├── launcher/
 │   ├── launcher.py                Installation and start-up logic
+│   ├── updater.py                 Checks GitHub for updates and installs them before each start
+│   ├── bootstrap.py               Entry point of EMS-OS.exe (starts launcher.py from the project folder)
 │   └── build_exe.bat              Builds EMS-OS.exe with PyInstaller
 ├── data/
 │   ├── materials_catalog.json     Catalogue of 1,490 engineering materials
@@ -133,6 +135,19 @@ Where:
 
 Run `EMS-OS.exe` (or `Start_EMS-OS.bat` if the executable has not been built). On first use the launcher installs any missing component (Python 3.12, Ollama, the Python dependencies and the language model, approximately 1.3 GB for `llama3.2:1b` or 2 GB for `llama3.2:3b`), creates an `EMS-OS` shortcut on the desktop and opens the interface at `http://localhost:8501`. On later runs it only verifies the installation, starts Ollama and the interface if they are not running, loads the model into memory and opens the browser. Progress is printed in the launcher window and recorded in `launcher.log`. The first run requires an internet connection; afterwards the system operates offline except for the optional cloud arbitration.
 
+### Automatic updates
+
+Every start of the launcher begins by checking the project repository on GitHub (https://github.com/mutuku-geoffrey-m/Material-selection-LLM) and installing the newest version, in the same way as applications that update themselves; the launcher then continues with its normal checks and opens the interface. The update step behaves as follows.
+
+- **Git clone with no local changes** (the usual case for a supervisor who cloned the repository): the checkout is fast-forwarded to the newest commit. Git is found on the PATH or inside GitHub Desktop.
+- **Git clone with local changes, a different remote, or no git available:** nothing is changed and the launcher says why, so that work in progress is never overwritten.
+- **Folder that is not a git clone** (for example an unpacked download): the exact newest commit is downloaded as a zip file and copied over the installation. `.env`, the virtual environment, the vector store, logs and `EMS-OS.exe` are never replaced, and only files that an earlier update installed are ever removed.
+- **No network, or the repository cannot be read:** the problem is reported and the installed version starts.
+- **Changes to the launcher itself:** if an update changes `launcher/launcher.py` or `launcher/updater.py`, the launcher restarts once so that the new version is used. `EMS-OS.exe` only starts `launcher/launcher.py` from the project folder, so it rarely needs rebuilding.
+- **Dependencies:** if `requirements.txt` changed, the packages are reinstalled automatically.
+
+The installed version is shown in the sidebar. Because the launcher runs whatever the repository contains, protect the GitHub account with two-factor authentication and review changes before pushing. Updates are switched off with `EMS_AUTO_UPDATE=0` in `.env`, another repository is selected with `EMS_REPO=owner/name`, and a private repository needs `EMS_GITHUB_TOKEN` in `.env` (never commit it). The launcher keeps its state and log in `%LOCALAPPDATA%\EMS-OS` (outside the project folder), so they are never part of an update.
+
 To rebuild the executable, run `launcher\build_exe.bat` on a Windows computer with Python installed.
 
 ### 4.2 Manual installation
@@ -153,6 +168,9 @@ The project's reference computer has 8 GB of system memory and no assumptions be
 | `EMS_UNDERSTANDING_TIMEOUT_S` | 120 | Time allowed for the model to interpret a brief |
 | `EMS_LLM_TIMEOUT_S` | 120 | Idle timeout for streamed commentary |
 | `EMS_CLOUD_TIMEOUT_S` | 20 | Timeout for optional cloud arbitration |
+| `EMS_AUTO_UPDATE` | 1 | Set to 0 to switch off the update check at start |
+| `EMS_REPO` | project repository | Repository to update from, as `owner/name` |
+| `EMS_GITHUB_TOKEN` | empty | Access token for a private repository (keep out of version control) |
 | `GEMINI_API_KEY`, `OPENAI_API_KEY` | empty | Optional keys for cloud arbitration of near-ties |
 | `STREAMLIT_SERVER_PORT` | 8501 | Interface port |
 
@@ -167,7 +185,8 @@ Cloud arbitration runs automatically when the top two candidates differ by no mo
 - **Interface reports that the model is not installed.** Run `ollama pull` with the model named in the sidebar, or reopen the launcher, which installs it.
 - **No commentary in the report.** The report states the reason. Confirm with `ollama list` that the service is running and the model is present; the first request after start-up is slower because the model is being loaded.
 - **Port 8501 in use.** Set `STREAMLIT_SERVER_PORT` in `.env`.
-- **Launcher problems.** Consult `launcher.log` in the project folder.
+- **Launcher problems.** Consult `launcher.log` in `%LOCALAPPDATA%\EMS-OS` (the folder is named after the installation).
+- **Updates are skipped.** The launcher states the reason: local changes in a clone, no git, no network, or a private repository.
 
 ---
 
