@@ -111,19 +111,51 @@ def ensure_python():
 
 
 # ---------------------------------------------------------------- venv + packages
-def ensure_venv(py):
+REQUIRED_MODULES = "streamlit, chromadb, plotly, pandas, numpy, dotenv"
+
+
+def venv_python_works():
+    """The interpreter of the virtual environment starts (a copied or half-deleted .venv does not)."""
+    if not VENV_PY.exists():
+        return False
+    try:
+        return subprocess.run([str(VENV_PY), "-c", "import sys"], capture_output=True, timeout=60,
+                              creationflags=NO_WINDOW).returncode == 0
+    except Exception:
+        return False
+
+
+def dependencies_present():
+    """Every package the application imports is installed in the virtual environment."""
+    if not venv_python_works():
+        return False
+    try:
+        return subprocess.run([str(VENV_PY), "-c", f"import {REQUIRED_MODULES}"], capture_output=True, timeout=120,
+                              creationflags=NO_WINDOW).returncode == 0
+    except Exception:
+        return False
+
+
+def install_dependencies():
+    say("Installing project dependencies (first run takes a few minutes) ...")
+    run([str(VENV_PY), "-m", "pip", "install", "--upgrade", "pip"])
+    run([str(VENV_PY), "-m", "pip", "install", "-r", "requirements.txt"], check=True)
+    if not dependencies_present():
+        raise RuntimeError("The packages were installed but cannot be imported. Delete the .venv folder and start EMS-OS again.")
+    save_state({"requirements_sha": hashlib.sha256((ROOT / "requirements.txt").read_bytes()).hexdigest()})
+
+
+def ensure_venv(get_python):
+    """Create the virtual environment if it is missing or unusable and install the packages if any is missing."""
+    if VENV_PY.exists() and not venv_python_works():
+        say("The virtual environment is unusable - recreating it ...")
+        shutil.rmtree(ROOT / ".venv", ignore_errors=True)
     if not VENV_PY.exists():
         say("Creating virtual environment (.venv) ...")
-        run(py + ["-m", "venv", ".venv"], check=True)
-    req = ROOT / "requirements.txt"
-    digest = hashlib.sha256(req.read_bytes()).hexdigest()
-    state = load_state()
-    if state.get("requirements_sha") != digest:
-        say("Installing project dependencies (first run takes a few minutes) ...")
-        run([str(VENV_PY), "-m", "pip", "install", "--upgrade", "pip"], check=True)
-        run([str(VENV_PY), "-m", "pip", "install", "-r", "requirements.txt"], check=True)
-        state["requirements_sha"] = digest
-        save_state(state)
+        run(get_python() + ["-m", "venv", ".venv"], check=True)
+    digest = hashlib.sha256((ROOT / "requirements.txt").read_bytes()).hexdigest()
+    if load_state().get("requirements_sha") != digest or not dependencies_present():
+        install_dependencies()
 
 
 # ---------------------------------------------------------------- Ollama
@@ -286,16 +318,6 @@ def read_env_file():
                 os.environ.setdefault(k.strip(), v.split("#")[0].strip())
 
 
-def migrate_old_state():
-    """Earlier versions kept the state file in the project folder; move it to the per-user folder."""
-    old = ROOT / ".ems_setup_state.json"
-    if old.exists() and not STATE.exists():
-        try:
-            shutil.copy(old, STATE)
-        except OSError:
-            pass
-
-
 def check_for_updates():
     """First step of every start: install the newest version from the repository, then restart if the launcher itself changed."""
     if os.getenv("EMS_UPDATED") == "1":
@@ -337,17 +359,18 @@ def main():
         webbrowser.open(f"http://localhost:{APP_PORT}")
         return
 
-    migrate_old_state()
     read_env_file()
     check_for_updates()
 
-    fast = VENV_PY.exists() and load_state().get("requirements_sha") == hashlib.sha256(
-        (ROOT / "requirements.txt").read_bytes()).hexdigest()
-    if fast:
+    digest = hashlib.sha256((ROOT / "requirements.txt").read_bytes()).hexdigest()
+    if load_state().get("requirements_sha") == digest and dependencies_present():
         say("Setup already complete - starting EMS-OS.")
     else:
-        say("First-time setup. This needs an internet connection and may take 10-20 minutes.")
-        ensure_venv(ensure_python())
+        if VENV_PY.exists() and load_state().get("requirements_sha") == digest:
+            say("The virtual environment is incomplete (packages are missing) - repairing it.")
+        else:
+            say("First-time setup. This needs an internet connection and may take 10-20 minutes.")
+        ensure_venv(ensure_python)
 
     if not (ROOT / ".env").exists() and (ROOT / ".env.example").exists():
         shutil.copy(ROOT / ".env.example", ROOT / ".env")
@@ -361,14 +384,30 @@ def main():
         ensure_shortcut()
 
     say(f"Launching the workbench at http://localhost:{APP_PORT}")
-    proc = subprocess.Popen([str(VENV_PY), "-m", "streamlit", "run", "app.py",
-                             "--server.port", str(APP_PORT), "--server.address", "127.0.0.1", "--server.headless", "true",
-                             "--browser.gatherUsageStats", "false"], cwd=ROOT,
-                            env=dict(os.environ, EMS_VERSION=updater.current_version(ROOT)))
-    for _ in range(90):
+    def launch():
+        return subprocess.Popen([str(VENV_PY), "-m", "streamlit", "run", "app.py",
+                                 "--server.port", str(APP_PORT), "--server.address", "127.0.0.1", "--server.headless", "true",
+                                 "--browser.gatherUsageStats", "false"], cwd=ROOT,
+                                env=dict(os.environ, EMS_VERSION=updater.current_version(ROOT)))
+
+    proc = launch()
+    repaired = False
+    while True:
+        for _ in range(90):
+            if port_open(APP_PORT) or proc.poll() is not None:
+                break
+            time.sleep(1)
         if port_open(APP_PORT):
             break
-        time.sleep(1)
+        if proc.poll() is not None and not repaired:
+            say(f"The interface stopped with exit code {proc.returncode}. Repairing the packages and trying once more ...")
+            repaired = True
+            install_dependencies()
+            proc = launch()
+            continue
+        say("EMS-OS could not be started. Read the messages above; the log is in " + str(LOG.parent))
+        input("Press Enter to close ...")
+        return
     webbrowser.open(f"http://localhost:{APP_PORT}")
     say("Running. Close this window to stop EMS-OS.")
     try:
