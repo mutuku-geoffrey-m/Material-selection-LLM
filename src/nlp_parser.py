@@ -112,6 +112,10 @@ class NLPTranslationLayer:
         governing ISO/ASTM/ASME standards, and explicit mechanical properties.
         """
         prompt_clean = prompt.strip()
+        import re
+        # Numbers: '1,650' is one thousand six hundred fifty (thousands separator); '10,5' is a decimal comma.
+        prompt_clean = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", prompt_clean)
+        prompt_clean = re.sub(r"(?<=\d),(?=\d{1,2}(?!\d))", ".", prompt_clean)
         prompt_lower = as_keyword_text(prompt_clean)
 
 
