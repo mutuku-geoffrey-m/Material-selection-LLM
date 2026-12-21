@@ -267,7 +267,7 @@ class NLPTranslationLayer:
             component_type = "heavy_duty_lifting_or_crane"
         elif any(w in prompt_lower for w in ["gear", "bushing", "bearing", "pulley", "low friction", "sliding"]):
             component_type = "low_friction_gear_or_bushing"
-        elif any(w in prompt_lower for w in ["furnace", "kiln", "crucible", "refractory", "incinerat", "incenerat", "incen", "inciner", "combustion chamber", "foundry ladle", "hearth stone", "baking hearth", "oven", "exhaust", "rocket nozzle", "manifold", "700 c", "350 c", "500 c", "650 c", "800 c", "900 c", "1000 c"]):
+        elif any(w in prompt_lower for w in ["thermal protection", "heat shield", "ablat", "re-entry", "reentry", "hypersonic", "furnace", "kiln", "crucible", "refractory", "incinerat", "incenerat", "incen", "inciner", "combustion chamber", "foundry ladle", "hearth stone", "baking hearth", "oven", "exhaust", "rocket nozzle", "manifold", "700 c", "350 c", "500 c", "650 c", "800 c", "900 c", "1000 c"]):
             component_type = "high_temperature_thermal_barrier"
         elif any(w in prompt_lower for w in ["spoiler", "car spoiler", "rear wing", "trunk wing", "downforce wing", "front splitter", "diffuser", "canard", "dive plane"]) or ("wing" in prompt_lower and any(c in prompt_lower for c in ["car", "automotive", "track", "race", "sports", "downforce"])):
             component_type = "automotive_aerodynamic_wing_or_spoiler"
@@ -496,7 +496,7 @@ class NLPTranslationLayer:
             else:
                 ashby_key = AshbyIndex.TIE_STRENGTH
                 ashby_reasoning = "Pressure containment shell / conduit governed by hoop stress and yield burst pressure per unit mass: M = σ_y / ρ."
-        elif component_type == "high_temperature_thermal_barrier" and any(w in prompt_lower for w in ["lining", "liner", "insulat"]):
+        elif component_type == "high_temperature_thermal_barrier" and any(w in prompt_lower for w in ["lining", "liner", "insulat", "thermal protection", "heat shield", "ablat", "thermal barrier", "hypersonic"]):
             ashby_key = AshbyIndex.THERMAL_INSULATION
             ashby_reasoning = "High-temperature lining that must limit heat flow while surviving the service temperature: M = 1 / λ (screened by maximum service temperature)."
         elif component_type == "thermal_insulation_barrier":
@@ -671,7 +671,7 @@ class NLPTranslationLayer:
                 "ballistic_armor": is_ballistic,
                 "dewar_support_strut": is_dewar_strut,
                 "brake_caliper_bridge": is_brake_caliper,
-                "is_refractory_application": is_refractory or (target_temp_c is not None and target_temp_c >= 500.0),
+                "is_refractory_application": is_refractory,  # explicit furnace, kiln, crucible, lining or thermal-protection duty only; a hot structural part is not a refractory
                 "is_lox": is_lox,
                 "pressure_vessel_certified": is_pressure_vessel_certified,
                 "spoke_wire": is_spoke_wire,

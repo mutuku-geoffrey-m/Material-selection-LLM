@@ -136,7 +136,26 @@ def dependencies_present():
         return False
 
 
+def pip_works():
+    try:
+        return subprocess.run([str(VENV_PY), "-m", "pip", "--version"], capture_output=True, timeout=60,
+                              creationflags=NO_WINDOW).returncode == 0
+    except Exception:
+        return False
+
+
+def ensure_pip():
+    """pip is present in the virtual environment; ensurepip restores it when a venv was created without it."""
+    if pip_works():
+        return True
+    say("pip is missing from the virtual environment - restoring it ...")
+    run([str(VENV_PY), "-m", "ensurepip", "--upgrade"])
+    return pip_works()
+
+
 def install_dependencies():
+    if not ensure_pip():
+        raise RuntimeError("pip cannot be restored in the .venv folder. Delete the .venv folder and start EMS-OS again.")
     say("Installing project dependencies (first run takes a few minutes) ...")
     run([str(VENV_PY), "-m", "pip", "install", "--upgrade", "pip"])
     run([str(VENV_PY), "-m", "pip", "install", "-r", "requirements.txt"], check=True)
@@ -147,7 +166,7 @@ def install_dependencies():
 
 def ensure_venv(get_python):
     """Create the virtual environment if it is missing or unusable and install the packages if any is missing."""
-    if VENV_PY.exists() and not venv_python_works():
+    if VENV_PY.exists() and not (venv_python_works() and ensure_pip()):
         say("The virtual environment is unusable - recreating it ...")
         shutil.rmtree(ROOT / ".venv", ignore_errors=True)
     if not VENV_PY.exists():

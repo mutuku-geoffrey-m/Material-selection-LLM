@@ -558,6 +558,12 @@ Rules:
 - Keep fabrication advice consistent with the manufacturing route stated above.
 Write three short paragraphs headed "Material rationale", "Principal failure risks" and "Fabrication and quality control". Use at most 170 words in total."""
 
+        temperature_stated = engineering_spec.get("numerical_parameters", {}).get("target_service_temperature_c")
+        if temperature_stated is not None and temperature_stated >= 1500.0 and any(
+                w in user_prompt.lower() for w in ("plasma", "ablat", "hypersonic", "re-entry", "reentry", "leading edge")):
+            advisories.append("Ultra-high-temperature ceramics (for example HfB2-SiC or ZrB2-SiC) and carbon-carbon or C/SiC composites are the "
+                              "usual materials for this duty; none of them is in the catalogue, so the candidates shown are the closest "
+                              "available and need qualification against plasma, ablation and thermal-shock data.")
         modes = load_modes(user_prompt)
         if len(modes) > 1:
             mode_indices = {"compression": "column_buckling", "torsion": "shaft_torsion", "tension": "tie_strength",
