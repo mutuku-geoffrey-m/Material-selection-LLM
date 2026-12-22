@@ -493,6 +493,20 @@ def rank_materials(
         if is_fdm and any(w in prompt_lower for w in ["hydroelectric", "main vertical turbine shaft", "generator main"]):
             continue
 
+        # Heavy industrial & power-transmission shafts cannot use soft/reactive light alloys (Al/Mg, incl. mislabelled CSN grades)
+        is_al = "alumin" in mat.get("family", "").lower() or "alumin" in mat.get("name", "").lower()
+        is_light_metal = is_mg or is_al or (mat.get("density", 7800.0) < 4000.0 and mat.get("youngs_modulus_iso", 200.0) < 100.0)
+        if is_light_metal and any(w in prompt_lower for w in ["hydroelectric", "turbine shaft", "generator main", "pto", "splined shaft"]):
+            continue
+        if is_mg and "drive shaft" in prompt_lower:
+            continue
+
+        # Automotive ventilated disc brake rotors experience 500-800 C friction heat: exclude low-melting Al/Mg/Polymers
+        if any(w in prompt_lower for w in ["disc brake rotor", "brake rotor", "brake disc"]):
+            fam = mat.get("family", "")
+            if is_light_metal or any(w in fam for w in ["Aluminum", "Magnesium", "Polymer", "Thermoplastic", "Elastomer"]):
+                continue
+
         mat_eval = dict(mat)
 
         # 1. Water saturation degradation adjustment
@@ -983,11 +997,14 @@ def rank_materials(
             if in_class(mat_key, mat, ["CFRP_Prepreg", "PETG-CF", "PA12-CF"]):
                 application_factor *= 3.5   # High specific stiffness M = E^(1/2)/ρ and high fatigue limit prevent tower strike
             elif in_class(mat_key, mat, ["ASA"]):
-                application_factor *= 2.5   # Outdoor UV and weather-stable for small decentralized micro-wind
+                if any(w in prompt_lower for w in ["offshore", "shear web", "main spar", "utility"]):
+                    application_factor *= 0.05  # Unreinforced ASA lacks structural stiffness/fatigue capacity for offshore utility blade spars
+                else:
+                    application_factor *= 2.5   # Outdoor UV and weather-stable for small decentralized micro-wind
             elif in_class(mat_key, mat, ["PLA"]):
                 application_factor *= 0.05  # Creeps under wind thrust and degrades rapidly in rain/UV
-            elif any(w in mat.get("family", "") for w in ["Metal", "Alloy", "Steel"]):
-                application_factor *= 0.1   # Monolithic dense metals make turbine blades too heavy for low cut-in wind speed
+            elif any(w in mat.get("family", "") for w in ["Metal", "Alloy", "Steel", "Superalloy"]) or mat.get("density", 0) > 4000.0:
+                application_factor *= 0.02  # Monolithic dense metals make turbine blades too heavy for low cut-in wind speed
 
         # Hydrokinetic River Turbine Blade & Water Runner (Capstone Benchmark Ref 22)
         if any(w in prompt_lower for w in ["river turbine", "hydro-turbine", "hydro turbine", "water turbine", "hydrokinetic", "submerged in flowing river", "push water", "blade skin"]) or (

@@ -205,7 +205,7 @@ class NLPTranslationLayer:
         ]) or (
             "fender" in prompt_lower and not any(w in prompt_lower for w in ["bumper", "dock", "piling", "berthing", "cushion"])
         ) or (
-            "plate" in prompt_lower and not any(w in prompt_lower for w in ["cold plate", "cold-plate", "baseplate", "dinner plate", "food plate", "serving plate"])
+            "plate" in prompt_lower and not any(w in prompt_lower for w in ["cold plate", "cold-plate", "heat spreader", "baseplate", "dinner plate", "food plate", "serving plate"])
         )
 
 
@@ -507,8 +507,12 @@ class NLPTranslationLayer:
             ashby_key = AshbyIndex.THERMAL_INSULATION
             ashby_reasoning = "Thermal barrier and heat flow minimization: M = 1 / λ."
         elif component_type in ["thermal_management_heat_sink", "culinary_thermal_ware"]:
-            ashby_key = AshbyIndex.THERMAL_CONDUCTIVITY
-            ashby_reasoning = "Thermal conduction and rapid heat spreading (Fourier physics): M = λ."
+            if any(w in prompt_lower for w in ["diffusivity", "rapid thermal response", "transient heat", "fast heating", "quick warm-up", "thermal pulse"]):
+                ashby_key = AshbyIndex.THERMAL_DIFFUSIVITY
+                ashby_reasoning = "Rapid transient thermal response governed by thermal diffusivity: V5 = λ / (ρ · c_p)."
+            else:
+                ashby_key = AshbyIndex.THERMAL_CONDUCTIVITY
+                ashby_reasoning = "Thermal conduction and rapid heat spreading (Fourier physics): M = λ."
         elif component_type in ["wear_cushion_footwear", "flexible_elastomeric_component", "elastic_suspension_or_damping"]:
             ashby_key = AshbyIndex.ELASTIC_ENERGY
             ashby_reasoning = "Elastic energy mitigation, impact damping, and maximum reversible deflection: M = σ_y^2 / (E · ρ)."
