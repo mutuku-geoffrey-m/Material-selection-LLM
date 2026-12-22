@@ -555,6 +555,15 @@ MATERIALS_DATABASE: Dict[str, Dict[str, Any]] = {
             "water_permeability_untreated": "Impermeable"
         },
         "cost_per_kg_usd": 65.0,
+        "techno_economics": {
+            "raw_cost_usd_per_kg": 65.0,
+            "sourcing_category": "North American Aerospace Stock",
+            "minimum_order_quantity_kg": 25.0,
+            "typical_lead_time_days": 55,
+            "machinability_rating_percent": 22.0,
+            "weldability": "Good (inert gas)",
+            "quality_consistency_rating": 98.0
+        },
         "kenya_availability": "Very Low (specialized aerospace/medical import)",
         "suitability_summary": "Pinnacle material for high specific strength (sigma_y/rho), extreme fatigue life, and biological inertness. Optimal for aerospace airframes, high-stress bicycle forks, racing suspension, and biomedical hip implants."
     },

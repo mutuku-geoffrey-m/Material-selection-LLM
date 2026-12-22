@@ -106,15 +106,30 @@ def _digits_in(prompt: str) -> set:
     return set(re.findall(r"\d+(?:\.\d+)?", prompt.replace(",", "")))
 
 
-def _grounded_number(value: Any, prompt: str, lower: float, upper: float) -> Optional[float]:
-    """Accept a numeric answer only when it lies in a physical range and is traceable to the brief."""
+def _grounded_number(value: Any, prompt: str, lower: float, upper: float, kind: str = "generic") -> Optional[float]:
+    """Accept a numeric answer only when it lies in a physical range and is traceable to the brief with matching units."""
     try:
         number = float(value)
     except (TypeError, ValueError):
         return None
     if not lower <= number <= upper:
         return None
+    if kind == "temperature":
+        # Require an explicit temperature unit next to the number so "60 MPa" is never accepted as "60 °C".
+        t = prompt.lower().replace("º", "°").replace("˚", "°")
+        matches = []
+        for m in re.finditer(r'(-?\d+(?:[.,]\d+)?)\s*K\b', prompt):
+            matches.append(float(m.group(1).replace(",", ".")) - 273.15)
+        for m in re.finditer(r'(-?\d+(?:[.,]\d+)?)\s*(?:°|degrees?|degs?\.?)\s*(?!f\b|fahrenheit\b)(?:cel\w{0,6}|centigrade|c)?\b', t):
+            matches.append(float(m.group(1).replace(",", ".")))
+        for m in re.finditer(r'(-?\d+(?:[.,]\d+)?)\s*(?:cel\w{0,6}|centigrade|c)\b', t):
+            matches.append(float(m.group(1).replace(",", ".")))
+        for m in re.finditer(r'(-?\d+(?:[.,]\d+)?)\s*(?:°|degrees?|degs?\.?)?\s*(?:fahrenheit|f)\b', t):
+            matches.append((float(m.group(1).replace(",", ".")) - 32.0) * 5.0 / 9.0)
+        return number if any(abs(m - number) <= 1.5 for m in matches) else None
     candidates = {f"{number:g}", f"{abs(number):g}", str(int(round(abs(number))))}
+    if kind == "pressure":
+        return number if (candidates & _digits_in(prompt) and re.search(r"\b(?:atm|bar|psi|mpa|kpa|pa|torr)\b", prompt.lower())) else None
     if number >= 0:  # a temperature may be stated in kelvin or Fahrenheit
         candidates |= {str(int(round(number + 273.15))), str(int(round(number * 9 / 5 + 32)))}
     return number if candidates & _digits_in(prompt) else None
@@ -122,14 +137,20 @@ def _grounded_number(value: Any, prompt: str, lower: float, upper: float) -> Opt
 
 def validate_hints(raw: Dict[str, Any], prompt: str) -> Dict[str, Any]:
     hints: Dict[str, Any] = {}
+    prompt_lower = (prompt or "").lower()
     if raw.get("component_class") in COMPONENT_CLASSES:
         hints["component_class"] = raw["component_class"]
-    if raw.get("governing_index") in INDEX_VALUES:
-        hints["governing_index"] = raw["governing_index"]
-    temperature = _grounded_number(raw.get("service_temperature_c"), prompt, -273.0, 3500.0)
+    idx = raw.get("governing_index")
+    if idx in INDEX_VALUES:
+        is_cryo_prompt = any(w in prompt_lower for w in ("cryo", "liquid nitrogen", "ln2", "liquid helium", "liquid oxygen", "liquid hydrogen", "dewar"))
+        if idx in ("cryogenic_strut", "cryogenic_strut_fatigue") and not is_cryo_prompt:
+            pass  # Reject hallucinated cryogenic heat-leak index on non-cryogenic briefs
+        else:
+            hints["governing_index"] = idx
+    temperature = _grounded_number(raw.get("service_temperature_c"), prompt, -273.0, 3500.0, kind="temperature")
     if temperature is not None:
         hints["service_temperature_c"] = temperature
-    pressure = _grounded_number(raw.get("pressure_atm"), prompt, 0.0, 5000.0)
+    pressure = _grounded_number(raw.get("pressure_atm"), prompt, 0.0, 5000.0, kind="pressure")
     if pressure is not None:
         hints["pressure_atm"] = pressure
     if raw.get("requested_material_family") in FAMILY_VALUES:

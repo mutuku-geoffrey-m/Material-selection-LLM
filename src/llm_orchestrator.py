@@ -12,7 +12,7 @@ from src.hardware import default_model
 from src.ollama_settings import base_options
 from src.compatibility import (FAMILY_LABELS, is_metal, welded_structure, cryogenic_ductile, commentary_contradicts_directive, load_modes, fails_safety_critical_screen, process_note, safety_critical_duty, service_limit_c, belongs_to_family, family_member_keys,
                                is_high_strength_aluminium_series, marine_service)
-from src.functional import atmosphere_advisories, clean_commentary, electrical_class
+from src.functional import atmosphere_advisories, clean_commentary, electrical_class, property_signature
 import json
 import time
 import urllib.request
@@ -895,10 +895,15 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
         is_cnc = "subtractive" in mfg_process.lower() or "cnc" in mfg_process.lower()
         comp_class = ashby_info.get("component_classification", "mechanical_component")
 
-        # Build structured output table
+        # Build structured output table (deduplicated by principal property signature)
         table_rows = []
-        for m in ranked[:5]:
+        seen_sigs = set()
+        for m in ranked:
             mat_obj = get_material(m["key"])
+            sig = property_signature(mat_obj)
+            if sig in seen_sigs:
+                continue
+            seen_sigs.add(sig)
             fdm_info = mat_obj["fdm_printability"]
             mfg_note = (
                 f"{'Requires hardened steel/ruby nozzle' if fdm_info.get('abrasive_nozzle_required') else 'Standard brass nozzle'}; Bed {fdm_info.get('bed_temperature_min')}-{fdm_info.get('bed_temperature_max')}°C"
@@ -911,6 +916,8 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
                 f"Fatigue Limit: {mat_obj['fatigue_strength_limit']} MPa; Elong: {mat_obj['elongation_at_break']}% | "
                 f"{mfg_note} |"
             )
+            if len(table_rows) >= 5:
+                break
         is_subtractive = "subtractive" in mfg_process.lower() or "cnc" in mfg_process.lower()
         is_fdm_process = ("fdm" in mfg_process.lower() or "additive" in mfg_process.lower()) and "universal" not in mfg_process.lower()
         constraint_term = "additive manufacturing constraints" if is_fdm_process else ("subtractive (CNC) machining constraints" if is_subtractive else "cross-domain manufacturing feasibility constraints")
@@ -956,7 +963,7 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
                 "- **Selection of PETG Matrix:** PETG provides hydrophobic chemical resilience and near-zero hydrolytic chain scission in river water, retaining >96.5% of its strength.",
                 f"- **Carbon Fiber Reinforcement ({top_mat['name']}):** Neat PETG exhibits lower modulus (2.1 GPa), which leads to excessive hydrodynamic tip deflection. Carbon fiber reinforcement increases the modulus to **{top_mat_data['youngs_modulus_print_xy']} GPa** (a 2.8x increase), controls blade creep under continuous torque, and dramatically improves high-cycle fatigue threshold to {top_mat_data['fatigue_strength_limit']} MPa."
             ])
-        elif "frame" in comp_class or "chassis" in comp_class or "bike" in as_keyword_text(user_prompt) or "bicycle" in as_keyword_text(user_prompt):
+        elif comp_class == "structural_frame_or_chassis" or "chassis" in comp_class or "bike" in as_keyword_text(user_prompt) or "bicycle" in as_keyword_text(user_prompt):
             response_lines.extend([
                 f"- **Structural Frame Optimization:** Bicycle and chassis tubes act as thin-walled beams subjected to multi-axial bending, torsion, and pedaling fatigue. Governed by specific bending stiffness $M = E^{{1/2}}/\\rho$ and fatigue endurance.",
                 f"- **Candidate Comparison:** **{top_mat['name']}** achieves an optimal balance with Young's modulus $E = {top_mat_data['youngs_modulus_print_xy']}\\ \\text{{GPa}}$ and density $\\rho = {top_mat_data['density']/1000.0:.2f}\\ \\text{{g/cm}}^3$. Continuous CFRP Prepreg offers the ultimate stiffness-to-weight ratio for competitive racing, Titanium Ti-6Al-4V delivers legendary road vibration damping and infinite fatigue life without corrosion, while Aluminium 6061-T6 provides an exceptional cost-to-rigidity ratio."
