@@ -107,7 +107,7 @@ def property_signature(record: Dict) -> tuple:
             r("fatigue_strength_limit"), r("cost_per_kg_usd", 2))
 
 
-def clean_commentary(text: str, electrical: str) -> Tuple[Optional[str], Optional[str]]:
+def clean_commentary(text: str, electrical: str, is_metal_material: bool = False) -> Tuple[Optional[str], Optional[str]]:
     """Trim an unfinished last sentence and reject commentary that contradicts the verified data. Returns (text, reason)."""
     body = (text or "").strip()
     if body and body[-1] not in ".!?)\"'":
@@ -118,4 +118,6 @@ def clean_commentary(text: str, electrical: str) -> Tuple[Optional[str], Optiona
         return None, "commentary confused thermal expansion with a mechanical property and was withheld"
     if electrical in ("insulator", "semiconductor") and re.search(r"(?:high|good|excellent|exceptional|superior)\s+[^.]{0,30}electrical conductiv", lower):
         return None, "commentary claimed electrical conductivity for a non-conductor and was withheld"
+    if is_metal_material and re.search(r"\b(?:water absorption|syntactic foam creep)\b", lower):
+        return None, "commentary attributed polymer/foam failure modes (water absorption or syntactic foam creep) to a solid metal and was withheld"
     return body, None

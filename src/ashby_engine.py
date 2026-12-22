@@ -448,6 +448,10 @@ def rank_materials(
         if (chemical_exposure or "coolant" in prompt_lower) and ("Magnesium" in mat.get("family", "") or "Magnesium" in mat.get("name", "")):
             continue
 
+        # Uncoated carbon, low-alloy steels and cast irons corrode and risk hydrogen embrittlement in marine/subsea water
+        if (marine_industrial or any(w in prompt_lower for w in ["subsea", "seawater", "saltwater", "ocean", "6,000 m", "6000 m"])) and mat.get("family") in ("Carbon Steel", "Alloy Steel", "Cast Iron & Ductile Iron"):
+            continue
+
         # Marine / Seawater / Wet Soil / Sanitary Magnesium Corrosion Filter
         is_mg = "magnesium" in mat.get("family", "").lower() or "magnesium" in mat.get("name", "").lower()
         if is_mg and (

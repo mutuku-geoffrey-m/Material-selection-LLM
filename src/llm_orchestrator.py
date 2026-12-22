@@ -628,6 +628,14 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
 
         advisories.extend(atmosphere_advisories(user_prompt, temperature_stated))
 
+        if any(w in user_prompt.lower() for w in ("buoyancy", "buoyant", "syntactic foam")):
+            advisories.append(
+                "Buoyancy density constraint: a solid buoyancy module must have bulk density below seawater (rho < 1.025 g/cm^3). "
+                "The current 1,510-grade catalogue stores only solid engineering materials and does not include deep-sea syntactic foams "
+                "(hollow glass microspheres in epoxy, typically rho = 0.55-0.65 g/cm^3, crush strength 80-110 MPa). Dense metals shown "
+                "below (e.g. Ti-6Al-4V at 4.43 g/cm^3) sink as solid blocks and apply only as hollow pressure-sphere shells."
+            )
+
         unmet = []
         if any(a.startswith("Cost limit not met") for a in advisories):
             unmet.append("the cost limit")
@@ -674,7 +682,7 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
                 local_output = None
                 self.last_llm_error = "commentary recommended conventional machining of a sintered ceramic and was withheld"
             if local_output:
-                cleaned, withheld_reason = clean_commentary(local_output, electrical_class(top_record))
+                cleaned, withheld_reason = clean_commentary(local_output, electrical_class(top_record), is_metal_material=is_metal(top_record))
                 if withheld_reason:
                     self.last_llm_error = withheld_reason
                 local_output = cleaned
