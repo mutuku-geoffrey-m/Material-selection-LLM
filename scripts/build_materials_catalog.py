@@ -104,6 +104,15 @@ def build_materials_catalog():
                 moq_kg = 200.0
                 lead_days = 3
                 source_cat = "Domestic Local Stock"
+        elif any(w in mat_lower for w in ["copper", "brass", "bronze", "muntz", "cartridge", "nickel silver"]):
+            family = "Copper & Brass Alloys"
+            k_therm = 115.0 if any(w in mat_lower for w in ["brass", "bronze", "nickel silver"]) else 385.0
+            cost_kg = 9.5
+            corrosion = "Very Good"
+            machinability = 85.0
+            moq_kg = 25.0
+            lead_days = 7
+            source_cat = "Domestic Local Stock"
         elif "aluminum" in mat_lower or "aluminium" in mat_lower:
             family = "Aluminum Alloy"
             k_therm = 167.0
@@ -112,15 +121,6 @@ def build_materials_catalog():
             machinability = 90.0
             moq_kg = 50.0
             lead_days = 4
-            source_cat = "Domestic Local Stock"
-        elif any(w in mat_lower for w in ["copper", "brass", "bronze", "muntz", "cartridge"]):
-            family = "Copper & Brass Alloys"
-            k_therm = 115.0 if ("brass" in mat_lower or "bronze" in mat_lower) else 385.0
-            cost_kg = 9.5
-            corrosion = "Very Good"
-            machinability = 85.0
-            moq_kg = 25.0
-            lead_days = 7
             source_cat = "Domestic Local Stock"
         elif any(w in mat_lower for w in ["titanium", "ti6al4v", "ti-", "grade 5"]):
             family = "Titanium Alloy"

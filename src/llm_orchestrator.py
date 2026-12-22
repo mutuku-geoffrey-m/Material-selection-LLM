@@ -12,6 +12,7 @@ from src.hardware import default_model
 from src.ollama_settings import base_options
 from src.compatibility import (FAMILY_LABELS, is_metal, welded_structure, cryogenic_ductile, commentary_contradicts_directive, load_modes, fails_safety_critical_screen, process_note, safety_critical_duty, service_limit_c, belongs_to_family, family_member_keys,
                                is_high_strength_aluminium_series, marine_service)
+from src.functional import atmosphere_advisories, clean_commentary, electrical_class
 import json
 import time
 import urllib.request
@@ -625,6 +626,8 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
                                       "or SiAlON grades, which are not in the catalogue, generally tolerate larger temperature gradients "
                                       "than alumina.")
 
+        advisories.extend(atmosphere_advisories(user_prompt, temperature_stated))
+
         unmet = []
         if any(a.startswith("Cost limit not met") for a in advisories):
             unmet.append("the cost limit")
@@ -670,6 +673,11 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
             if local_output and commentary_contradicts_directive(local_output, top_record):
                 local_output = None
                 self.last_llm_error = "commentary recommended conventional machining of a sintered ceramic and was withheld"
+            if local_output:
+                cleaned, withheld_reason = clean_commentary(local_output, electrical_class(top_record))
+                if withheld_reason:
+                    self.last_llm_error = withheld_reason
+                local_output = cleaned
             if local_output:
                 generation_text = f"{expert_report}\n\n### 9. Generated Commentary (Local Language Model; verify before use)\n{local_output}"
                 active_engine = f"Local Standalone LLM ({self.local_model} via Ollama)"

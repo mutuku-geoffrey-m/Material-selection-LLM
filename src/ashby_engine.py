@@ -10,6 +10,7 @@ import math
 from src.materials_db import MATERIALS_DATABASE, list_all_materials
 from src.text_matching import as_keyword_text
 from src.compatibility import in_class, service_limit_c
+from src.functional import electrical_class, electrical_requirement, expansion_match_score, expansion_target
 
 
 class AshbyIndex:
@@ -447,10 +448,31 @@ def rank_materials(
         if (chemical_exposure or "coolant" in prompt_lower) and ("Magnesium" in mat.get("family", "") or "Magnesium" in mat.get("name", "")):
             continue
 
-        # Heavy Rock Crushing / Stone Crusher Jaw Integrity Filter
-        # Rock crushing involves severe compressive crushing loads, gouging impact, and rock abrasion (quartz/granite).
-        # Soft alloys (Magnesium, Aluminum, Brass/Bronze) and unreinforced polymers suffer catastrophic crushing failure or severe smearing.
-        is_rock_crushing = any(w in prompt_lower for w in ["crusher", "stone crusher", "jaw crusher", "crusher jaw", "crushing jaw", "rock crusher", "jaw plate", "crushing plate", "hammer mill"])
+        # Marine / Seawater / Wet Soil / Sanitary Magnesium Corrosion Filter
+        is_mg = "magnesium" in mat.get("family", "").lower() or "magnesium" in mat.get("name", "").lower()
+        if is_mg and (
+            marine_industrial
+            or any(w in prompt_lower for w in ["naval", "hull", "seawater", "saltwater", "hovercraft", "beach sand", "stormwater", "underground", "pharmaceutical", "sanitary", "pure alcohol"])
+        ):
+            continue
+
+        # Electrical-class hard gating (conductor vs insulator) from src/functional.py
+        req_elec = electrical_requirement(prompt_lower)
+        if req_elec is not None:
+            mat_elec = electrical_class(mat)
+            if req_elec == "conductor" and mat_elec == "insulator":
+                continue
+            if req_elec == "insulator" and mat_elec == "conductor":
+                continue
+
+        # Heavy Rock Crushing / Abrasive Ore, Soil & Sand Wear Integrity Filter
+        # Severe compressive crushing loads, gouging impact, and rock/silica abrasion destroy soft alloys and polymers.
+        is_rock_crushing = any(w in prompt_lower for w in [
+            "crusher", "stone crusher", "jaw crusher", "crusher jaw", "crushing jaw", "rock crusher",
+            "jaw plate", "crushing plate", "hammer mill", "bucket tooth", "ball mill", "slurry pump",
+            "idler roller", "limestone ore", "quartz ore", "kelly bar", "trenching saw", "disc plough",
+            "plow blade", "beach sand wear"
+        ])
         if is_rock_crushing:
             fam = mat.get("family", "")
             if any(w in fam for w in ["Magnesium", "Aluminum", "Copper", "Brass", "Thermoplastic", "Polymer", "Elastomer"]):
@@ -458,6 +480,18 @@ def rank_materials(
             # Non-hardened mild structural steels without sufficient yield/toughness cannot sustain rock crushing
             if mat.get("yield_strength", 0) < 300.0:
                 continue
+
+        # Exclude soft elastomers (TPU) from precision/high-force metallic springs, shafts & solar thermal receiver tubes
+        is_elastomer = mat.get("family") in ["Elastomeric Polymer", "Thermoplastic Elastomer"] or "TPU" in mat_key
+        if is_elastomer and any(w in prompt_lower for w in [
+            "hairspring", "die spring", "stripper spring", "stamping die", "buffer spring", "draft gear",
+            "pto", "splined shaft", "receiver tube", "heat collection", "solar thermal"
+        ]):
+            continue
+
+        # Heavy hydroelectric generator main shafts cannot use FDM-printed polymer composites
+        if is_fdm and any(w in prompt_lower for w in ["hydroelectric", "main vertical turbine shaft", "generator main"]):
+            continue
 
         mat_eval = dict(mat)
 
@@ -993,6 +1027,15 @@ def rank_materials(
                 application_factor *= 4.0
             elif in_class(mat_key, mat, ["Aluminium_6061_T6"]):
                 application_factor *= 0.2
+
+        # Automotive Ventilated Disc Brake Rotor (High-temp cast iron / steel / ceramic, never Aluminium)
+        if any(w in prompt_lower for w in ["disc brake rotor", "brake rotor", "brake disc"]) and "Aluminum" in mat.get("family", ""):
+            application_factor *= 0.05
+
+        # Thermal-expansion matching weighting when explicitly requested (from src/functional.py)
+        cte_target = expansion_target(prompt_lower)
+        if cte_target is not None:
+            application_factor *= (0.2 + 0.8 * expansion_match_score(mat, cte_target[0]))
 
         # Combine multipliers
         metric_score = (

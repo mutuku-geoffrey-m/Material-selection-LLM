@@ -135,8 +135,8 @@ class NLPTranslationLayer:
         # Heavy rock crushing / stone crusher jaw / extreme gouging abrasion plate detection
         is_crusher_jaw = bool(re.search(
             r'\b(?:crusher|stone crusher|jaw crusher|crusher jaw|crusher plate|jaw plate|crushing jaw|'
-            r'rock crusher|impact crusher|crushing plate|hammer mill|ball mill liner|ore chute|mining wear plate|'
-            r'grizzly bar|crushing tooth|quarry crusher)\b',
+            r'rock crusher|impact crusher|crushing plate|hammer mill|ball mill(?:\s+\w+){0,2}\s+liner(?:s)?|'
+            r'ore chute|mining wear plate|grizzly bar|crushing tooth|quarry crusher|bucket tooth|slurry pump impeller)\b',
             prompt_lower
         )) or (any(w in prompt_lower for w in ['crusher', 'crushing', 'stone crusher', 'jaw']) and any(w in prompt_lower for w in ['hardness', 'strength', 'impact', 'rock', 'stone', 'abrasion', 'wear']))
 
@@ -145,7 +145,8 @@ class NLPTranslationLayer:
             r'\b(?:knife|cutting blade|machete|sword|chisel|saw blade|scissors|shears|scraper|axe|scalpel|'
             r'planer|wood planer|planer blade|shredder blade|granulator blade|rock saw|saw segment|shear blade|'
             r'guillotine|scoring wheel|glass scribe|glass scribing|wire cutter|bone saw|slitter|slitter blade|'
-            r'textile slitter|endmill|milling endmill|rotary cutter|shearing impeller|shear tooth|shredder tooth|cutter tooth)\b',
+            r'textile slitter|endmill|milling endmill|rotary cutter|shearing impeller|shear tooth|shredder tooth|cutter tooth|'
+            r'trenching saw|cutting wheel|disc plough|plow blade)\b',
             prompt_lower
         )) and not any(w in prompt_lower for w in ["turbine blade", "runner blade"]) or ("shearing impeller" in prompt_lower)
 
@@ -155,7 +156,8 @@ class NLPTranslationLayer:
             r'guy wire|guy wires|pure tension|tie-rod|tie rod|tether|tethers|tension-leg|tensile cable|tensile wire|'
             r'tensile chord|mooring tether|mooring tethers|mooring hawser|suspender cable|suspender cables|suspension links|'
             r'post-tensioning|tension string|shackle tie|suspension shackle|stay rigging|propellant tank tension|'
-            r'tension suspension|hoist.*cable|elevator.*cable|tension tie|tension spoke|tension chord)\b',
+            r'tension suspension|hoist.*cable|elevator.*cable|tension tie|tension spoke|tension chord|'
+            r'overhead conductor|transmission conductor|conductor core)\b',
             prompt_lower
         )) or (
             bool(re.search(r'\b(?:cable|wire|rope|tether|rigging|shackle)\b', prompt_lower)) and
@@ -203,7 +205,7 @@ class NLPTranslationLayer:
         ]) or (
             "fender" in prompt_lower and not any(w in prompt_lower for w in ["bumper", "dock", "piling", "berthing", "cushion"])
         ) or (
-            "plate" in prompt_lower and not any(w in prompt_lower for w in ["cold plate", "baseplate", "dinner plate", "food plate", "serving plate"])
+            "plate" in prompt_lower and not any(w in prompt_lower for w in ["cold plate", "cold-plate", "baseplate", "dinner plate", "food plate", "serving plate"])
         )
 
 
@@ -225,14 +227,16 @@ class NLPTranslationLayer:
             component_type = "food_contact_utensil"
         elif any(w in prompt_lower for w in ["water bottle", "bottle", "jug", "flask", "canister", "jar", "canteen", "liquid container"]):
             component_type = "fluid_containment_vessel"
-        elif any(w in prompt_lower for w in ["heatsink", "heat sink", "cpu", "gpu", "cooler", "cooling fin", "cool electronics", "thermal conduction", "heat spreader", "cold plate", "baseplate", "thermal baseplate", "heat pipe", "busbar", "thermal anchor", "cooling jacket", "heat exchanger", "catheter probe tip", "thermal coupling spreader", "iron box", "clothes iron", "heating element"]) or ("radiator" in prompt_lower and not is_thermal_insulator):
+        elif any(w in prompt_lower for w in ["heatsink", "heat sink", "cpu", "gpu", "cooler", "cooling fin", "cool electronics", "thermal conduction", "heat spreader", "cold plate", "cold-plate", "baseplate", "thermal baseplate", "heat pipe", "busbar", "thermal anchor", "cooling jacket", "heat exchanger", "heat collection tube", "receiver tube", "catheter probe tip", "thermal coupling spreader", "iron box", "clothes iron", "heating element"]) or ("radiator" in prompt_lower and not is_thermal_insulator):
             component_type = "thermal_management_heat_sink"
         elif any(w in prompt_lower for w in ["clear like glass", "transparent", "see-through", "optical glass", "window", "lens", "visor", "hud visor", "face shield", "spectacle", "goggles", "viewport", "dome cover", "camera dome"]):
             component_type = "transparent_optical_component"
-        elif any(w in prompt_lower for w in ["recoil damping", "recoil pad", "vibration isolation", "mounting foot", "peristaltic", "pump tubing", "helmet foam", "foam liner", "midsole", "shoe sole", "landing gear skid", "landing skid", "buffer pad", "coupler buffer", "conveyor belt scraper", "valve seal spring", "damper flap seal spring", "check-valve return spring", "return spring", "snap-latch", "compliant spring", "kinematic mount flexure", "compliant flexural micro-hinge", "snap-fit lid hinge", "compliant flexure", "bumper", "fender bumper"]):
+        elif any(w in prompt_lower for w in ["recoil damping", "recoil pad", "vibration isolation", "mounting foot", "peristaltic", "pump tubing", "helmet foam", "foam liner", "midsole", "shoe sole", "landing gear skid", "landing skid", "buffer pad", "coupler buffer", "buffer spring", "hairspring", "stripper spring", "die spring", "coil spring", "conveyor belt scraper", "valve seal spring", "damper flap seal spring", "check-valve return spring", "return spring", "snap-latch", "compliant spring", "kinematic mount flexure", "compliant flexural micro-hinge", "snap-fit lid hinge", "compliant flexure", "bumper", "fender bumper"]):
             component_type = "elastic_suspension_or_damping"
-        elif any(w in prompt_lower for w in ["flywheel", "spindle", "motor shaft", "drive shaft", "rotor shaft", "router motor shaft", "coupling", "centrifuge", "dental drill", "compressor wheel", "impeller wheel", "turbine disk", "scanner mirror", "rotor tube", "pelton runner", "runner wheel", "bilge pump open impeller", "turbopump inducer", "dispersion rotor", "starter ring gear flywheel", "propulsion propeller", "propeller", "turbine wheel", "exhaust turbine"]) and not any(w in prompt_lower for w in ["paddle", "kayak", "oar"]):
+        elif any(w in prompt_lower for w in ["flywheel", "spindle", "motor shaft", "drive shaft", "rotor shaft", "turbine shaft", "propeller shaft", "splined shaft", "kelly bar", "power-take-off", "pto", "router motor shaft", "coupling", "centrifuge", "dental drill", "compressor wheel", "impeller wheel", "turbine disk", "scanner mirror", "rotor tube", "pelton runner", "runner wheel", "bilge pump open impeller", "turbopump inducer", "dispersion rotor", "starter ring gear flywheel", "propulsion propeller", "propeller", "turbine wheel", "exhaust turbine"]) and not any(w in prompt_lower for w in ["paddle", "kayak", "oar", "brake rotor", "disc brake"]):
             component_type = "rotational_drive_element"
+        elif any(w in prompt_lower for w in ["wind turbine", "wind generator", "wind rotor"]) and any(w in prompt_lower for w in ["blade", "blades", "aerofoil", "vane", "rotor", "spar"]):
+            component_type = "wind_turbine_blade"
         elif any(w in prompt_lower for w in ["armor plate", "ballistic", "bulletproof", "armor", "shield plate", "door armor"]):
             component_type = "ballistic_armor_plate"
         elif any(w in prompt_lower for w in ["shoe sole", "shoe", "boot", "sneaker", "sandal", "insole", "footwear", "tread"]):
@@ -471,7 +475,7 @@ class NLPTranslationLayer:
         is_dewar_strut = is_cryogenic and any(w in prompt_lower for w in ["strut", "dewar support", "dewar strut", "suspension strut", "neck tube", "support column", "support tube", "support rod", "suspension rod", "hanger"]) and not any(w in prompt_lower for w in ["busbar", "thermal anchor busbar", "conductor"])
 
         # 6. Deduce Ashby Performance Index based on Physical Domain Intent
-        is_torsion_shaft = bool(re.search(r"(drive ?shaft|propeller shaft|turbine shaft|shaft[^.]{0,40}torsion|torsion[^.]{0,40}shaft|torque[^.]{0,40}shaft|shaft[^.]{0,40}torque)", prompt_lower)) and not any(w in prompt_lower for w in ["fatigue", "flywheel", "centrifug", "burst", "shock", "cryo"])
+        is_torsion_shaft = bool(re.search(r"(drive ?shaft|propeller shaft|turbine shaft|splined shaft|kelly bar|power-take-off|\bpto\b|shaft[^.]{0,40}torsion|torsion[^.]{0,40}shaft|torque[^.]{0,40}shaft|shaft[^.]{0,40}torque)", prompt_lower)) and not any(w in prompt_lower for w in ["fatigue", "flywheel", "centrifug", "burst", "cryo"])
         is_compression_strut = any(w in prompt_lower for w in [
             "support column", "structural column", "slender column", "compression member", "strut", "pushrod", "push rod",
             "pullrod", "pull rod", "wishbone", "control arm"]) and not is_dewar_strut
