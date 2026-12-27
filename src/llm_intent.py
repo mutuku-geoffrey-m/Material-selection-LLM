@@ -153,8 +153,19 @@ def validate_hints(raw: Dict[str, Any], prompt: str) -> Dict[str, Any]:
     pressure = _grounded_number(raw.get("pressure_atm"), prompt, 0.0, 5000.0, kind="pressure")
     if pressure is not None:
         hints["pressure_atm"] = pressure
-    if raw.get("requested_material_family") in FAMILY_VALUES:
-        hints["requested_material_family"] = raw["requested_material_family"]
+    req_fam = raw.get("requested_material_family")
+    if req_fam in FAMILY_VALUES:
+        fam_patterns = {
+            "aluminium": r"alumin(?:i)?um", "steel": r"\bsteel\b", "stainless_steel": r"stainless",
+            "titanium": r"titanium", "copper": r"\b(?:copper|brass|bronze)\b", "magnesium": r"magnesium",
+            "nickel_alloy": r"\b(?:nickel|inconel|hastelloy|monel)\b", "cast_iron": r"cast\s+iron",
+            "polymer": r"\b(?:polymer|plastic|thermoplastic|peek|nylon|petg|pla|abs)\b",
+            "composite": r"\b(?:composite|cfrp|gfrp|carbon\s+fib(?:er|re)|glass\s+fib(?:er|re))\b",
+            "ceramic": r"\b(?:ceramic|alumina|silicon\s+carbide|sic)\b",
+        }
+        pat = fam_patterns.get(req_fam)
+        if pat and re.search(pat, prompt_lower):
+            hints["requested_material_family"] = req_fam
     hints["environment"] = [e for e in (raw.get("environment") or []) if e in ENVIRONMENT_VALUES]
     hints["chemical_media"] = [str(m)[:40] for m in (raw.get("chemical_media") or [])][:4]
     hints["rationale"] = str(raw.get("rationale", ""))[:240]

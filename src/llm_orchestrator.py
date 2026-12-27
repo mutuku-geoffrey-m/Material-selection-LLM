@@ -750,7 +750,7 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
 
                 table_rows.append(
                     f"| {item['overall_rank']} | **{item['name']}** | {item['family']} | "
-                    f"{item['technical_ashby_score']:.2f} | \\${exw:.2f} / **\\${ddp:.2f}** | "
+                    f"{item.get('raw_ashby_score', item['technical_ashby_score']):.2f} | \\${exw:.2f} / **\\${ddp:.2f}** | "
                     f"{item['economics'].get('relative_price_index', 1.0):.2f}x | "
                     f"{origin} | {lead:.0f}d (SS: {ss_kg:.1f}kg) | "
                     f"**{quad}** | MOQ: {moq:.0f}kg / EOQ: {eff_eoq:.0f}kg | "
@@ -905,6 +905,17 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
         """
         top_mat = ranked[0] if ranked else None
         top_mat_data = get_material(top_mat["key"]) if top_mat else None
+        if not top_mat or not top_mat_data:
+            return (
+                "### 1. No Feasible Material Found (Conflicting Constraints)\n"
+                "No material in the 1,510-grade catalogue satisfies all stated hard constraints simultaneously. "
+                "Typical causes include mutually exclusive requirements (for example, optical transparency together with "
+                "high metallic electrical conductivity, or polymer-only manufacturing at extreme service temperatures).\n\n"
+                "### 2. Recommended Next Steps\n"
+                "- Relax one or more hard boundary constraints (e.g., separate the structural and conductive functions into a multi-material assembly).\n"
+                "- Verify the manufacturing route toggle matches the required material class (e.g., switch from **FDM Additive Only** to **Universal Multi-Process**).\n"
+                "- For specialized composite or layered solutions (such as ITO-coated sapphire/polycarbonate), evaluate each layer separately."
+            )
 
         ashby_info = spec.get("synthesized_engineering_spec", {})
         boundary = spec.get("boundary_conditions_and_constraints", {})
@@ -983,7 +994,7 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
                 "- **Selection of PETG Matrix:** PETG provides hydrophobic chemical resilience and near-zero hydrolytic chain scission in river water, retaining >96.5% of its strength.",
                 f"- **Carbon Fiber Reinforcement ({top_mat['name']}):** Neat PETG exhibits lower modulus (2.1 GPa), which leads to excessive hydrodynamic tip deflection. Carbon fiber reinforcement increases the modulus to **{top_mat_data['youngs_modulus_print_xy']} GPa** (a 2.8x increase), controls blade creep under continuous torque, and dramatically improves high-cycle fatigue threshold to {top_mat_data['fatigue_strength_limit']} MPa."
             ])
-        elif comp_class == "structural_frame_or_chassis" or "chassis" in comp_class or "bike" in as_keyword_text(user_prompt) or "bicycle" in as_keyword_text(user_prompt):
+        elif any(w in as_keyword_text(user_prompt) for w in ("bike", "bicycle", "cycling", "pedal")):
             response_lines.extend([
                 f"- **Structural Frame Optimization:** Bicycle and chassis tubes act as thin-walled beams subjected to multi-axial bending, torsion, and pedaling fatigue. Governed by specific bending stiffness $M = E^{{1/2}}/\\rho$ and fatigue endurance.",
                 f"- **Candidate Comparison:** **{top_mat['name']}** achieves an optimal balance with Young's modulus $E = {top_mat_data['youngs_modulus_print_xy']}\\ \\text{{GPa}}$ and density $\\rho = {top_mat_data['density']/1000.0:.2f}\\ \\text{{g/cm}}^3$. Continuous CFRP Prepreg offers the ultimate stiffness-to-weight ratio for competitive racing, Titanium Ti-6Al-4V delivers legendary road vibration damping and infinite fatigue life without corrosion, while Aluminium 6061-T6 provides an exceptional cost-to-rigidity ratio."
@@ -1026,7 +1037,7 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
                 f"- **Culinary Thermal Transfer Physics:** Cooking pans require maximum solid thermal conductivity ($\\lambda$) for instantaneous, uniform heat spreading across the cooking base, eliminating scorched hotspots.",
                 f"- **Selection Rationale:** **{top_mat['name']}** provides elite thermal conductivity ($\\lambda = {top_mat_data['thermal_conductivity']}\\ \\text{{W/(m·K)}}$), enabling rapid pan responsiveness, high thermal capacity, and excellent food-grade durability."
             ])
-        elif "toy" in comp_class or "prototyping" in comp_class or "cheap" in as_keyword_text(user_prompt) or "kid" in as_keyword_text(user_prompt):
+        elif "toy" in comp_class or "prototyping" in comp_class or "kid" in as_keyword_text(user_prompt):
             response_lines.extend([
                 f"- **Prototyping & Consumer Safety:** Desktop prototypes and toys require non-toxic, safe materials with minimal thermal contraction warpage, crisp geometric resolution, and low unit cost.",
                 f"- **Selection Rationale:** **{top_mat['name']}** is a standard choice for rapid prototyping and toys ($20-$25/kg), printing with low odor, minimal warpage, and tensile yield strength ({top_mat_data['yield_strength']} MPa) suitable for handling."
