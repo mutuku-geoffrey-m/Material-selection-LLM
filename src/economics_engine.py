@@ -757,6 +757,7 @@ class EconomicsEngine:
                 "standard": mat.get("standard", "Standard"),
                 "family": mat.get("family", "Engineering Material"),
                 "technical_ashby_score": round(tech_score_raw, 2),
+                "raw_ashby_score": round(float(mat.get("raw_score", tech_score_raw)), 2),
                 "normalized_technical_score": round(norm_tech_score, 1),
                 "composite_score": 50.0,  # to be populated by TOPSIS
                 "economics": econ_eval,

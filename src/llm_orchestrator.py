@@ -432,9 +432,21 @@ Do NOT use conversational fluff or filler. Begin directly with the analysis.
                        ", ".join([f"{m['name']} (Score: {m.get('final_metric', m.get('raw_score', 0)):.2f})" for m in top_candidates[:3]])
         })
 
-        # Phase 3: Techno-Economic & Supply Chain Evaluation
+        # Phase 3: Techno-Economic & Supply Chain Evaluation (deduplicated by principal property signature)
+        seen_topsis_sigs = set()
+        unique_candidates = []
+        for m in ranked_materials:
+            mat_obj = get_material(m["key"]) or m
+            sig = property_signature(mat_obj)
+            if sig in seen_topsis_sigs:
+                continue
+            seen_topsis_sigs.add(sig)
+            unique_candidates.append(m)
+            if len(unique_candidates) >= 15:
+                break
+
         techno_economic_leaderboard = EconomicsEngine.rank_candidates_techno_economic(
-            candidate_materials=ranked_materials[:15],
+            candidate_materials=unique_candidates,
             annual_demand_kg=annual_demand_kg
         )
 
@@ -1072,13 +1084,37 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
         family = top_mat_data.get("family", "")
         family_lc = family.lower()
         if any(w in family_lc for w in ("metal", "alloy", "steel", "titanium", "iron", "copper", "brass", "nickel")):
-            response_lines.extend([
-                "### 4. Metallurgical & Subtractive (CNC) Manufacturing Directives",
-                f"- **Machining Parameters:** CNC 3-axis to 5-axis milling from solid billet stock using high-grade carbide endmills with flood coolant.",
-                f"- **Feeds, Speeds & Lubrication:** Use rigid clamping and appropriate chip load to prevent work-hardening (important for austenitic stainless steel and titanium alloys).",
-                f"- **Surface Finish & Tolerances:** Post-machining achievable surface finish $R_a \\le 0.8 - 1.6\\ \\mu\\text{{m}}$ with dimensional tolerances within $\\pm 0.025\\ \\text{{mm}}$.",
-                "- **Post-Processing & Passivation:** Type III hardcoat anodizing for aluminum alloys; chemical citric/nitric passivation for stainless steel and titanium to form a hermetic oxide layer."
-            ])
+            if "Nickel Superalloy" in family or any(w in top_mat["name"] for w in ("Inconel", "Hastelloy", "Monel")):
+                response_lines.extend([
+                    "### 4. Superalloy Fabrication & Heat-Treatment Directives",
+                    "- **Fabrication Route:** Vacuum investment casting or directed/powder-bed additive manufacturing (DMLS/SLM) followed by Hot Isostatic Pressing (HIP) to close internal porosity.",
+                    "- **Machining Parameters:** Low cutting speeds with rigid setups and SiAlON ceramic or coated carbide inserts under flood coolant to control rapid work-hardening and notch wear.",
+                    "- **Surface Finish & Tolerances:** Finish grinding or precision CNC turning to $R_a \\le 0.8 - 1.6\\ \\mu\\text{m}$ with tight tolerances ($\\pm 0.025\\ \\text{mm}$).",
+                    "- **Post-Processing & Inspection:** Solution annealing (and precipitation aging where applicable to the grade), followed by fluorescent penetrant inspection (FPI) and radiographic or ultrasonic NDE."
+                ])
+            elif "Ceramic" in family:
+                response_lines.extend([
+                    "### 4. Technical Ceramic Processing Directives",
+                    "- **Fabrication Route:** Powder pressing or slip casting followed by high-temperature sintering or reaction bonding (conventional chip-removal machining is not applicable).",
+                    "- **Finish Grinding:** Diamond abrasive grinding for precision mating surfaces and edges.",
+                    "- **Surface Finish & Tolerances:** Achievable finish $R_a \\le 0.4 - 0.8\\ \\mu\\text{m}$ with grinding tolerances within $\\pm 0.025\\ \\text{mm}$.",
+                    "- **Quality Control & Inspection:** Proof testing and ultrasonic/fluorescent penetrant inspection to detect critical surface flaws prior to service (Weibull-based design margin)."
+                ])
+            else:
+                fam_lc = family.lower()
+                if "alumin" in fam_lc or "alumin" in top_mat["name"].lower():
+                    post_proc = "Type III hardcoat anodizing for wear and corrosion resistance."
+                elif "stainless" in fam_lc or "titanium" in fam_lc:
+                    post_proc = "Chemical citric or nitric passivation to stabilize the protective passive oxide layer."
+                else:
+                    post_proc = "Heat treatment (quench/temper or stress relief) plus protective coating (e.g. phosphate, galvanizing, or epoxy) for corrosive environments."
+                response_lines.extend([
+                    "### 4. Metallurgical & Subtractive (CNC) Manufacturing Directives",
+                    "- **Machining Parameters:** CNC 3-axis to 5-axis milling from solid billet stock using high-grade carbide endmills with flood coolant.",
+                    "- **Feeds, Speeds & Lubrication:** Use rigid clamping and appropriate chip load to prevent work-hardening and tool chatter.",
+                    "- **Surface Finish & Tolerances:** Post-machining achievable surface finish $R_a \\le 0.8 - 1.6\\ \\mu\\text{m}$ with dimensional tolerances within $\\pm 0.025\\ \\text{mm}$.",
+                    f"- **Post-Processing & Protection:** {post_proc}"
+                ])
         elif "Continuous Fiber Composite" in family:
             response_lines.extend([
                 "### 4. Advanced Composite Manufacturing Directives",

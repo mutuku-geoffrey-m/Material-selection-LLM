@@ -867,7 +867,7 @@ with col_right:
             <div class="stat-grid">
                 <div class="stat-box">
                     <div class="stat-label">Ashby Index (M)</div>
-                    <div class="stat-value">{top_mat.get('final_metric', top_mat.get('raw_score', top_mat.get('score', 0.0))):.2f}</div>
+                    <div class="stat-value">{top_mat.get('raw_score', top_mat.get('final_metric', top_mat.get('score', 0.0))):.2f}</div>
                     <div class="stat-sub">{ashby_spec.get('ashby_mathematical_formula', 'E^(1/2) / ρ')}</div>
                 </div>
                 <div class="stat-box">
@@ -982,7 +982,7 @@ with col_right:
                         "Rank": f"#{item['overall_rank']}",
                         "Material Grade": item["name"],
                         "Family": item["family"],
-                        "Ashby Index": f"{item['technical_ashby_score']:.2f}",
+                        "Ashby Index": f"{item.get('raw_ashby_score', item['technical_ashby_score']):.2f}",
                         "Cost (EXW / DDP)": f"${exw:.2f} / ${ddp:.2f}",
                         "Sourcing Origin": origin,
                         "Lead Time": f"{lead:.0f}d (SS: {ss_kg:.1f}kg)",
