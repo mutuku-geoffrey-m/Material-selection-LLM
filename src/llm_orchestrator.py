@@ -673,7 +673,10 @@ Write three short paragraphs headed "Material rationale", "Principal failure ris
         if advisories:
             expert_report += "\n\n### 8. Advisories and Compatibility Notes\n" + "\n".join(f"- {a}" for a in advisories)
 
-        if self.mode == self.MODE_AUTONOMOUS_EXPERT:
+        if not ranked_materials:
+            generation_text = expert_report
+            active_engine = "Deterministic Constraint Gate (No Feasible Candidate)"
+        elif self.mode == self.MODE_AUTONOMOUS_EXPERT:
             generation_text = expert_report
             active_engine = "Autonomous Expert Reasoning Engine (Deterministic Verification)"
         elif self.mode == self.MODE_CLOUD:

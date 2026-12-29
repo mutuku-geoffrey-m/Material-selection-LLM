@@ -840,8 +840,6 @@ with col_right:
         """, unsafe_allow_html=True)
     else:
         top_mats = res.get("ranked_materials", [])
-        top_mat = top_mats[0] if top_mats else {"name": "Titanium Ti-6Al-4V", "key": "Titanium_Ti6Al4V"}
-        top_mat_data = get_material(top_mat["key"]) or top_mat
         ashby_spec = spec.get("synthesized_engineering_spec", {})
         bnd_spec = spec.get("boundary_conditions_and_constraints", {})
 
@@ -852,42 +850,62 @@ with col_right:
         engine_used = res.get("mode_used", "Deterministic Solver")
         arb_badge_html = f"<span class='badge-arbitrated'>Cloud Arbitration: {arb_engine}</span>" if arbitrated else f"<span class='badge-verified'>Engine: {engine_used}</span>"
 
-        st.markdown(f"""
-        <div class="wb-card">
-            <div class="wb-card-header">
-                <span>Governing Material Specification</span>
-                <div>{arb_badge_html}</div>
-            </div>
-            <div class="material-headline-name">{top_mat['name']}</div>
-            <div class="material-headline-sub">
-                Family: <strong style="color: var(--ink-muted);">{top_mat.get('family', 'Standard Alloy')}</strong> &nbsp;|&nbsp; 
-                Governing Index: <strong style="color: var(--ink-muted);">{ashby_spec.get('primary_governing_ashby_index', 'beam_stiffness')}</strong> &nbsp;|&nbsp;
-                Route: <strong style="color: var(--ink-muted);">{bnd_spec.get('manufacturing_process', 'Universal Multi-Process')}</strong>
-            </div>
-            <div class="stat-grid">
-                <div class="stat-box">
-                    <div class="stat-label">Ashby Index (M)</div>
-                    <div class="stat-value">{top_mat.get('raw_score', top_mat.get('final_metric', top_mat.get('score', 0.0))):.2f}</div>
-                    <div class="stat-sub">{ashby_spec.get('ashby_mathematical_formula', 'E^(1/2) / ρ')}</div>
+        if not top_mats:
+            st.markdown(f"""
+            <div class="wb-card">
+                <div class="wb-card-header">
+                    <span>Governing Material Specification</span>
+                    <div>{arb_badge_html}</div>
                 </div>
-                <div class="stat-box">
-                    <div class="stat-label">Yield Strength (σ_y)</div>
-                    <div class="stat-value">{top_mat_data.get('yield_strength', 0):.0f} <span style="font-size: 11px;">MPa</span></div>
-                    <div class="stat-sub">Tensile Yielding Limit</div>
+                <div class="material-headline-name">No Feasible Material Found</div>
+                <div class="material-headline-sub">
+                    Governing Index: <strong style="color: var(--ink-muted);">{ashby_spec.get('primary_governing_ashby_index', 'N/A')}</strong> &nbsp;|&nbsp;
+                    Route: <strong style="color: var(--ink-muted);">{bnd_spec.get('manufacturing_process', 'Universal Multi-Process')}</strong>
                 </div>
-                <div class="stat-box">
-                    <div class="stat-label">Modulus (E)</div>
-                    <div class="stat-value">{top_mat_data.get('youngs_modulus_print_xy', top_mat_data.get('youngs_modulus_iso', 0)):.1f} <span style="font-size: 11px;">GPa</span></div>
-                    <div class="stat-sub">Elastic Stiffness</div>
-                </div>
-                <div class="stat-box">
-                    <div class="stat-label">Raw Sourcing Cost</div>
-                    <div class="stat-value">${(top_mat_data.get('cost_per_kg_usd') or top_mat_data.get('techno_economics', {}).get('raw_cost_usd_per_kg', 0.0)):.2f} <span style="font-size: 11px;">/ kg</span></div>
-                    <div class="stat-sub">EOQ Model Basis</div>
+                <div style="font-size: 13px; color: var(--ink-subtle); margin-top: 8px;">
+                    Conflicting hard constraints eliminated all 1,510 catalogue grades. See the Continuum Mechanics tab below for recommended next steps.
                 </div>
             </div>
-        </div>
-        """, unsafe_allow_html=True)
+            """, unsafe_allow_html=True)
+        else:
+            top_mat = top_mats[0]
+            top_mat_data = get_material(top_mat["key"]) or top_mat
+            st.markdown(f"""
+            <div class="wb-card">
+                <div class="wb-card-header">
+                    <span>Governing Material Specification</span>
+                    <div>{arb_badge_html}</div>
+                </div>
+                <div class="material-headline-name">{top_mat['name']}</div>
+                <div class="material-headline-sub">
+                    Family: <strong style="color: var(--ink-muted);">{top_mat.get('family', 'Standard Alloy')}</strong> &nbsp;|&nbsp; 
+                    Governing Index: <strong style="color: var(--ink-muted);">{ashby_spec.get('primary_governing_ashby_index', 'beam_stiffness')}</strong> &nbsp;|&nbsp;
+                    Route: <strong style="color: var(--ink-muted);">{bnd_spec.get('manufacturing_process', 'Universal Multi-Process')}</strong>
+                </div>
+                <div class="stat-grid">
+                    <div class="stat-box">
+                        <div class="stat-label">Ashby Index (M)</div>
+                        <div class="stat-value">{top_mat.get('raw_score', top_mat.get('final_metric', top_mat.get('score', 0.0))):.2f}</div>
+                        <div class="stat-sub">{ashby_spec.get('ashby_mathematical_formula', 'E^(1/2) / ρ')}</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Yield Strength (σ_y)</div>
+                        <div class="stat-value">{top_mat_data.get('yield_strength', 0):.0f} <span style="font-size: 11px;">MPa</span></div>
+                        <div class="stat-sub">Tensile Yielding Limit</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Modulus (E)</div>
+                        <div class="stat-value">{top_mat_data.get('youngs_modulus_print_xy', top_mat_data.get('youngs_modulus_iso', 0)):.1f} <span style="font-size: 11px;">GPa</span></div>
+                        <div class="stat-sub">Elastic Stiffness</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Raw Sourcing Cost</div>
+                        <div class="stat-value">${(top_mat_data.get('cost_per_kg_usd') or top_mat_data.get('techno_economics', {}).get('raw_cost_usd_per_kg', 0.0)):.2f} <span style="font-size: 11px;">/ kg</span></div>
+                        <div class="stat-sub">EOQ Model Basis</div>
+                    </div>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
 
         # Interactive Ashby Chart
         if current_session.get("chart_fig"):
